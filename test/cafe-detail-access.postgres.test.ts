@@ -112,6 +112,20 @@ test('monthly detail access through HTTP and PostgreSQL', { skip: !apiUrl || !db
     const account = await register(accountBrowser, 'merge');
     assert.deepEqual(await quota(guest), { status: 'limited', remaining: 10, limit: 10 });
 
+    // Put two test cafés at the same point. Only the visible one should be returned and counted.
+    await prisma.$executeRaw`
+      UPDATE cafes
+      SET location = ST_SetSRID(ST_MakePoint(106.7, 10.77), 4326)::geography,
+          is_hidden = id = ${cafes[1].id}::uuid
+      WHERE id IN (${cafes[0].id}::uuid, ${cafes[1].id}::uuid)
+    `;
+    const { payload: nearby } = await checked(
+      guest, 200, `/cafes/nearby/discovery?lat=10.77&lng=106.7&search=${prefix}`,
+    );
+    assert.deepEqual(nearby.data.map(({ id }: { id: string }) => id), [cafes[0].id]);
+    assert.equal(nearby.meta.total, 1);
+    await prisma.cafe.update({ where: { id: cafes[1].id }, data: { isHidden: false } });
+
     for (const path of [
       `/cafes/${cafes[0].slug}`,
       `/cafes?search=${prefix}&page=2&limit=9`,

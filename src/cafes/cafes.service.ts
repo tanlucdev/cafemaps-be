@@ -556,7 +556,7 @@ function cafePage<T>(data: T[], total: number, page: number, limit: number, user
 
 function discoveryWhere(filter: CafeFilterDto) {
   const parts: Prisma.Sql[] = [
-    Prisma.sql`c.is_published = true`,
+    Prisma.sql`c.is_published = true AND c.is_hidden = false`,
     Prisma.sql`c.location IS NOT NULL`,
   ];
   const radiusMeters = (filter.radius ?? 2) * 1000;
