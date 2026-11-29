@@ -123,6 +123,7 @@ test('findAll uses districts before legacy district for exact matching, count, s
       page: 2,
       limit: 1,
     },
+    { id: 'member-1' },
   );
   const where = {
     isPublished: true,
@@ -230,7 +231,7 @@ test('findAll passes rating sort to Prisma before pagination', async () => {
     },
   });
 
-  const result = await service.findAll({ sort: 'rating', page: 2, limit: 9 });
+  const result = await service.findAll({ sort: 'rating', page: 2, limit: 9 }, { id: 'member-1' });
 
   assert.equal(findManyArgs.skip, 9);
   assert.equal(findManyArgs.take, 9);
@@ -242,29 +243,36 @@ test('findAll passes rating sort to Prisma before pagination', async () => {
   assert.deepEqual(result.meta, { total: 1, page: 2, limit: 9, totalPages: 1 });
 });
 
-test('guest discovery returns public previews and pagination', async () => {
-  const queries: any[] = [];
+test('nearby discovery caps guests at fifteen previews and unlocks later pages for members', async () => {
+  const bounds: number[][] = [];
   const { service } = createService({
     prisma: {
-      $queryRaw: async (query: any) => {
-        queries.push(query);
-        return queries.length === 1
-          ? [{ total: 18n }]
-          : Array.from({ length: 9 }, (_, index) => ({
-              id: String(index),
-              _count: { savedCafes: 0 },
-            }));
+      $queryRaw: async (query: Prisma.Sql | TemplateStringsArray) => {
+        if (!('sql' in query)) {
+          assert.match(query[0], /COUNT\(\*\)::bigint AS total/);
+          return [{ total: 27n }];
+        }
+        const [limit, offset] = query.values.slice(-2) as number[];
+        bounds.push([limit, offset]);
+        return Array.from({ length: limit }, (_, index) => ({ id: String(offset + index) }));
       },
     },
   });
-  const guest = await service.findNearbyDiscovery({ lat: 10.77, lng: 106.7, limit: 9 });
+  const filter = { lat: 10.77, lng: 106.7, limit: 10 };
+  const second = await service.findNearbyDiscovery({ ...filter, page: 2 });
+  const third = await service.findNearbyDiscovery({ ...filter, page: 3 });
+  const member = await service.findNearbyDiscovery({ ...filter, page: 3 }, { id: 'member-1' });
 
-  assert.equal(queries.length, 2);
-  assert.equal(guest.data.length, 9);
-  assert.deepEqual(guest.meta, { total: 18, page: 1, limit: 9, totalPages: 2 });
+  assert.deepEqual(bounds, [[5, 10], [7, 20]]);
+  assert.deepEqual([second.data.length, third.data.length, member.data.length], [5, 0, 7]);
+  assert.deepEqual(third.meta, {
+    total: 27, page: 3, limit: 10, totalPages: 3,
+    discovery: { displayTotal: 27, previewTotal: 15, teaserSlots: 7, totalPages: 3 },
+  });
+  assert.deepEqual(member.meta, { total: 27, page: 3, limit: 10, totalPages: 3 });
 });
 
-test('guest list returns every page of filtered previews', async () => {
+test('guest list returns fifteen filtered previews across pages', async () => {
   const cafes = Array.from({ length: 27 }, (_, index) => ({
     id: String(index),
     _count: { savedCafes: 0 },
@@ -282,9 +290,16 @@ test('guest list returns every page of filtered previews', async () => {
   const firstPage = await service.findAll({ search: 'coffee', sort: 'rating', limit: 9 });
   const secondPage = await service.findAll({ search: 'coffee', sort: 'rating', page: 2, limit: 9 });
   const thirdPage = await service.findAll({ search: 'coffee', sort: 'rating', page: 3, limit: 9 });
+  const largePage = await service.findAll({ search: 'coffee', sort: 'rating', limit: 27 });
 
-  assert.deepEqual([firstPage, secondPage, thirdPage].map(({ data }) => data.length), [9, 9, 9]);
-  assert.deepEqual(thirdPage.meta, { total: 27, page: 3, limit: 9, totalPages: 3 });
+  assert.deepEqual(
+    [firstPage, secondPage, thirdPage, largePage].map(({ data }) => data.length),
+    [9, 6, 0, 15],
+  );
+  assert.deepEqual(secondPage.meta, {
+    total: 27, page: 2, limit: 9, totalPages: 3,
+    discovery: { displayTotal: 27, previewTotal: 15, teaserSlots: 3, totalPages: 3 },
+  });
 });
 
 test('opening hours filter contract accepts legacy input, filters both modes, rejects invalid input', async () => {
@@ -352,7 +367,7 @@ test('popular fetches only page IDs and preserves SQL order and counts', async (
 
   const first = await service.findAll({ limit: 2 });
   const second = await service.findAll({ sort: 'popular', page: 2, limit: 2 });
-  const empty = await service.findAll({ page: 4, limit: 2 });
+  const empty = await service.findAll({ page: 4, limit: 2 }, { id: 'member-1' });
 
   assert.deepEqual(
     first.data.map(({ id, weeklyVoteCount, voteCount }) => [id, weeklyVoteCount, voteCount]),
@@ -371,7 +386,7 @@ test('popular fetches only page IDs and preserves SQL order and counts', async (
   })));
 });
 
-test('popular guest pages hydrate the full public page', async () => {
+test('popular pages hydrate only accessible results for guests and the full page for members', async () => {
   const queryBounds: unknown[][] = [];
   const detailSizes: number[] = [];
   const { service } = createService({
@@ -395,11 +410,17 @@ test('popular guest pages hydrate the full public page', async () => {
   const first = await service.findAll({ page: 1, limit: 9 });
   const second = await service.findAll({ page: 2, limit: 9 });
   const third = await service.findAll({ page: 3, limit: 9 });
+  const member = await service.findAll({ page: 3, limit: 9 }, { id: 'member-1' });
 
-  assert.deepEqual(queryBounds, [[9, 0], [9, 9], [9, 18]]);
-  assert.deepEqual(detailSizes, [9, 9, 9]);
-  assert.deepEqual([first.data.length, second.data.length, third.data.length], [9, 9, 9]);
+  assert.deepEqual(queryBounds, [[9, 0], [6, 9], [0, 18], [9, 18]]);
+  assert.deepEqual(detailSizes, [9, 6, 9]);
+  assert.deepEqual([first, second, third, member].map(({ data }) => data.length), [9, 6, 0, 9]);
   assert.deepEqual([first, second, third].map(({ meta }) => meta.total), [27, 27, 27]);
+  assert.deepEqual(third.meta, {
+    total: 27, page: 3, limit: 9, totalPages: 3,
+    discovery: { displayTotal: 27, previewTotal: 15, teaserSlots: 9, totalPages: 3 },
+  });
+  assert.deepEqual(member.meta, { total: 27, page: 3, limit: 9, totalPages: 3 });
 });
 
 test('findAll localizes cafe fields and searches both languages', async () => {
