@@ -5,6 +5,8 @@ services:
     buildCommand: npm ci --include=dev && npx prisma generate && npm run build
     startCommand: npx prisma migrate deploy && node dist/main
     envVars:
+      - key: NODE_VERSION
+        value: 22.23.1
       - key: NODE_ENV
         value: production
       - key: CAFE_DETAIL_ACCESS_MODE

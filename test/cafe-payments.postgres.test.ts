@@ -8,6 +8,7 @@ import { PayOS, type WebhookData } from '@payos/node';
 import { PrismaClient } from '@prisma/client';
 import { AppModule } from '../src/app.module';
 import { GlobalExceptionFilter } from '../src/common/filters/http-exception.filter';
+import { PaymentsService } from '../src/payments/payments.service';
 
 const database = process.env.PAYOS_TEST_DATABASE_URL;
 
@@ -23,16 +24,28 @@ test(
     const ids: string[] = [];
     const links = new Map<number, string>();
     const amounts = new Map<number, number>();
+    const deadlines = new Map<number, number>();
     const expired = new Set<number>();
+    const paid = new Set<number>();
+    const partial = new Set<number>();
+    const unavailable = new Set<number>();
+    let rejectCheckout = false;
     const vendor = createServer(async (req, res) => {
       if (req.method === 'GET' && req.url?.startsWith('/v2/payment-requests/')) {
         const orderCode = Number(req.url.split('/').at(-1));
+        if (unavailable.has(orderCode)) {
+          res.writeHead(503).end();
+          return;
+        }
+        const amount = amounts.get(orderCode)!;
+        const amountPaid = partial.has(orderCode) ? amount - 1 : paid.has(orderCode) ? amount : 0;
         const data = {
           id: links.get(orderCode),
           orderCode,
-          amount: amounts.get(orderCode),
-          amountPaid: 0,
-          status: expired.has(orderCode) ? 'EXPIRED' : 'PENDING',
+          amount,
+          amountPaid,
+          amountRemaining: amount - amountPaid,
+          status: paid.has(orderCode) ? 'PAID' : expired.has(orderCode) ? 'EXPIRED' : 'PENDING',
         };
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(
@@ -47,7 +60,12 @@ test(
       const chunks: Buffer[] = [];
       for await (const chunk of req) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      if (rejectCheckout) {
+        res.writeHead(503).end();
+        return;
+      }
       amounts.set(body.orderCode, body.amount);
+      deadlines.set(body.orderCode, body.expiredAt);
       assert.equal(
         await signer.crypto.createSignatureOfPaymentRequest(body, checksumKey),
         body.signature,
@@ -93,6 +111,13 @@ test(
     app.useGlobalFilters(new GlobalExceptionFilter());
     await app.listen(0, '127.0.0.1');
     const root = await app.getUrl();
+    const payments = app.get(PaymentsService);
+    function makeDue(orderCode: number) {
+      return prisma.cafeDetailPayment.update({
+        where: { orderCode: BigInt(orderCode) },
+        data: { nextReconcileAt: new Date(0) },
+      });
+    }
     async function call(path: string, status: number, options: RequestInit = {}) {
       const response = await fetch(root + path, options);
       const payload = await response.json();
@@ -139,15 +164,46 @@ test(
       });
       const buyer = await register();
       const stranger = await register();
-      const requests = await Promise.all([
-        call(checkoutPath, 201, { method: 'POST', headers: buyer }),
-        call(checkoutPath, 201, { method: 'POST', headers: buyer }),
-      ]);
-      const [{ payload: order, response }] = requests;
+      process.env.CAFE_DETAIL_ACCESS_MODE = 'measure';
+      assert.equal(
+        (await call(checkoutPath, 503, { method: 'POST', headers: buyer })).payload.message,
+        'PAYOS_CHECKOUT_DISABLED',
+      );
+      process.env.PAYOS_SMOKE_TEST_USER_ID = ids[0];
+      await call(checkoutPath, 503, { method: 'POST', headers: stranger });
+      assert.equal(
+        (await call('/cafes/detail-quota', 200, { headers: stranger })).payload.status,
+        'measure',
+      );
+      assert.equal(
+        (await call('/cafes/detail-quota', 200, { headers: buyer })).payload.status,
+        'limited',
+      );
+      const checkoutStartedAt = Date.now();
+      const results = await Promise.all(
+        Array.from({ length: 2 }, () =>
+          fetch(root + checkoutPath, { method: 'POST', headers: buyer }),
+        ),
+      );
+      const response = results.find((result) => result.status === 201)!;
+      const order = await response.json();
+      process.env.CAFE_DETAIL_ACCESS_MODE = 'enforce';
+      delete process.env.PAYOS_SMOKE_TEST_USER_ID;
+      for (const result of results.filter((result) => result !== response)) {
+        assert.ok([201, 409].includes(result.status));
+        const payload = await result.json();
+        if (result.status === 409) assert.equal(payload.message, 'CAFE_CHECKOUT_PREPARING');
+        else assert.equal(payload.orderCode, order.orderCode);
+      }
       assert.equal(links.size, 1);
       assert.equal(order.amount, 10_000);
       assert.equal(amounts.get(order.orderCode), order.amount);
-      assert.equal(requests[1].payload.orderCode, order.orderCode);
+      const deadline = Date.parse(order.expiresAt);
+      assert.equal(deadlines.get(order.orderCode), deadline / 1000);
+      assert.ok(deadline >= checkoutStartedAt + 599_000);
+      assert.ok(deadline <= Date.now() + 600_000);
+      const resumed = (await call(checkoutPath, 201, { method: 'POST', headers: buyer })).payload;
+      assert.equal(resumed.orderCode, order.orderCode);
       assert.match(order.qrImage, /^data:image\/png;base64,/);
       assert.equal(response.headers.get('cache-control'), 'private, no-store');
       const status = checkoutPath + '/' + order.orderCode;
@@ -237,6 +293,8 @@ test(
       });
       await call(checkoutPath, 409, { method: 'POST', headers: waiting.headers });
       expired.add(abandoned.orderCode);
+      await makeDue(abandoned.orderCode);
+      await payments.reconcileDue();
       const { payload: replacement } = await call(checkoutPath, 201, {
         method: 'POST',
         headers: waiting.headers,
@@ -264,10 +322,49 @@ test(
         (await call(standardPath, 200, { headers: regularBuyer })).payload.status,
         'pending',
       );
-      await deliver({ ...standardEvent, amount: 19_000 }, true);
+      paid.add(standard.orderCode);
+      unavailable.add(standard.orderCode);
+      await makeDue(standard.orderCode);
+      await payments.reconcileDue();
+      assert.equal(
+        (await call(standardPath, 200, { headers: regularBuyer })).payload.status,
+        'pending',
+      );
+      unavailable.delete(standard.orderCode);
+      partial.add(standard.orderCode);
+      await makeDue(standard.orderCode);
+      await payments.reconcileDue();
+      assert.equal(
+        (await call(standardPath, 200, { headers: regularBuyer })).payload.status,
+        'pending',
+      );
+      partial.delete(standard.orderCode);
+      await makeDue(standard.orderCode);
+      await payments.reconcileDue();
       assert.equal(
         (await call(standardPath, 200, { headers: regularBuyer })).payload.status,
         'paid',
+      );
+      const validUntil = async () =>
+        (
+          await prisma.cafeDetailEntitlement.findUniqueOrThrow({
+            where: { userId: ids.at(-1)! },
+          })
+        ).expiresAt.getTime();
+      const reconciled = await validUntil();
+      assert.ok(Math.abs(reconciled - Date.now() - 30 * 86_400_000) < 5000);
+      await deliver({ ...standardEvent, amount: 19_000 }, true);
+      assert.equal(await validUntil(), reconciled);
+
+      const retryBuyer = await register();
+      rejectCheckout = true;
+      for (let attempt = 0; attempt < 6; attempt++) {
+        await call(checkoutPath, 502, { method: 'POST', headers: retryBuyer });
+      }
+      rejectCheckout = false;
+      assert.equal(
+        (await call(checkoutPath, 429, { method: 'POST', headers: retryBuyer })).payload.message,
+        'CAFE_CHECKOUT_RATE_LIMIT',
       );
     } finally {
       await prisma.user.deleteMany({ where: { id: { in: ids } } });

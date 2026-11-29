@@ -3,7 +3,7 @@ import { createHash } from 'crypto';
 import { mkdir, readFile, writeFile } from 'fs/promises';
 import { basename, dirname, extname, join } from 'path';
 import { PrismaClient, type Prisma } from '@prisma/client';
-import sharp = require('sharp');
+import sharp from 'sharp';
 import { signCloudinaryParams } from '../src/storage/storage.service';
 
 type FieldName = 'coverImage' | 'images' | 'menuImage' | 'menuImages' | 'heroImage';

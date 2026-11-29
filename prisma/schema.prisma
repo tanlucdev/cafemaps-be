@@ -527,6 +527,7 @@ model CafeDetailPayment {
   paidAt          DateTime? @map("paid_at") @db.Timestamptz(6)
   amount          Int
   offerReleasedAt DateTime? @map("offer_released_at") @db.Timestamptz(6)
+  nextReconcileAt DateTime? @map("next_reconcile_at") @db.Timestamptz(6)
   paymentLinkId   String?   @unique @map("payment_link_id")
   checkoutUrl     String?   @map("checkout_url")
   qrCode          String?   @map("qr_code")

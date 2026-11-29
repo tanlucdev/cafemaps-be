@@ -131,10 +131,12 @@ npm run payos:register-webhook -- https://<backend-host>
 Nếu khóa nằm trong `.env` local, dùng
 `node --env-file=.env scripts/register-payos-webhook.cjs https://<backend-host>`.
 Giữ `CAFE_DETAIL_ACCESS_MODE=measure` cho đến khi xác nhận đơn thật cấp quyền.
+Trong chế độ `measure`, chỉ tài khoản có UUID khớp `PAYOS_SMOKE_TEST_USER_ID`
+áp dụng hạn mức và được tạo mã thanh toán thật. Xóa biến này sau khi thử.
 
 | Method | Path | Mô tả |
 |--------|------|-------|
-| POST | `/api/payments/cafe-detail` | JWT. Tạo hoặc dùng lại đơn 10.000₫ và trả QR. Mã hết hạn sau 15 phút. |
+| POST | `/api/payments/cafe-detail` | JWT. Tạo hoặc dùng lại đơn 10.000₫ và trả QR. Mã mới hết hạn sau 10 phút. |
 | GET | `/api/payments/cafe-detail/:orderCode` | JWT. Chủ đơn đọc trạng thái khi chờ thanh toán. |
 | POST | `/api/payments/payos/webhook` | Chữ ký PayOS. Xác nhận đơn đúng số tiền và cấp quyền 30 ngày một lần. |
 
@@ -142,6 +144,8 @@ Webhook PayOS cập nhật trạng thái đơn. Khi popup mở và tab đang hi�
 trình duyệt polling khoảng 2 giây trong 30 giây đầu, 5 giây đến phút thứ hai
 và 15 giây sau đó. Mỗi đơn có độ lệch tối đa 20% để tránh gọi đồng loạt.
 Polling dừng khi đã thanh toán, đóng popup hoặc quá một phút sau khi QR hết hạn.
+Backend đối soát đơn chưa xác nhận với payOS theo lô, kể cả khi người mua đã
+đóng trang. Đối soát và webhook cùng dùng giao dịch cấp quyền một lần.
 Mở lại popup hoặc quay về tab sẽ kiểm tra ngay. Chế độ local `NODE_ENV=development`, `PAYOS_MOCK_ENABLED=true` với
 PostgreSQL loopback hiển thị QR mẫu và nút hoàn tất mô phỏng.
 

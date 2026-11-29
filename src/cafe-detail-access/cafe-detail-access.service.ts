@@ -21,6 +21,13 @@ export class CafeDetailAccessService {
     private readonly config: ConfigService,
   ) {}
 
+  private enforceFor(userId?: string) {
+    return (
+      this.config.get('CAFE_DETAIL_ACCESS_MODE') === 'enforce' ||
+      Boolean(userId && this.config.get('PAYOS_SMOKE_TEST_USER_ID') === userId)
+    );
+  }
+
   private signature(id: string) {
     return createHmac('sha256', this.config.getOrThrow<string>('JWT_SECRET'))
       .update(`${COOKIE}:${id}`)
@@ -53,7 +60,7 @@ export class CafeDetailAccessService {
   }
 
   async quota(browser: string | null, userId?: string) {
-    if (this.config.get('CAFE_DETAIL_ACCESS_MODE') !== 'enforce') {
+    if (!this.enforceFor(userId)) {
       return { status: 'measure' } as const;
     }
 
@@ -108,7 +115,7 @@ export class CafeDetailAccessService {
   ) {
     const account = userId ? `user:${userId}` : undefined;
     const identity = account ?? browser;
-    const enforce = this.config.get('CAFE_DETAIL_ACCESS_MODE') === 'enforce';
+    const enforce = this.enforceFor(userId);
 
     return this.prisma.$transaction(
       async (tx) => {

@@ -2,7 +2,7 @@ import { execFile } from 'child_process';
 import { promises as fsp } from 'fs';
 import { tmpdir } from 'os';
 import { extname, join } from 'path';
-import sharp = require('sharp');
+import sharp from 'sharp';
 import { promisify } from 'util';
 import { isHeicImage } from './storage.helpers';
 import type {} from 'multer';

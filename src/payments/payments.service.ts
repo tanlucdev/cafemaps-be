@@ -4,7 +4,12 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  HttpException,
+  HttpStatus,
+  Logger,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -14,7 +19,8 @@ import { toDataURL } from 'qrcode';
 import { PrismaService } from '../prisma/prisma.service';
 import { getCheckoutAmount, getLaunchPricing, MOCK_PREFIX } from './launch-offer';
 
-const CHECKOUT_MINUTES = 15;
+const CHECKOUT_MINUTES = 10;
+const HOURLY_CHECKOUT_LIMIT = 6;
 
 function paymentOrderCode(orderCode: number) {
   if (!Number.isSafeInteger(orderCode) || orderCode < 1) throw new BadRequestException();
@@ -22,11 +28,26 @@ function paymentOrderCode(orderCode: number) {
 }
 
 @Injectable()
-export class PaymentsService {
+export class PaymentsService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(PaymentsService.name);
+  private reconcileTimer?: ReturnType<typeof setInterval>;
+  private reconciling = false;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
   ) {}
+
+  onModuleInit() {
+    this.reconcileTimer = setInterval(() => {
+      void this.reconcileDue();
+    }, 15_000);
+    this.reconcileTimer.unref();
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.reconcileTimer);
+  }
 
   private mockEnabled() {
     if (
@@ -57,7 +78,14 @@ export class PaymentsService {
 
   async checkout(userId: string) {
     const mock = this.mockEnabled();
-    const payment = await this.prisma.$transaction(
+    if (
+      !mock &&
+      this.config.get('CAFE_DETAIL_ACCESS_MODE') !== 'enforce' &&
+      this.config.get('PAYOS_SMOKE_TEST_USER_ID') !== userId
+    ) {
+      throw new ServiceUnavailableException('PAYOS_CHECKOUT_DISABLED');
+    }
+    const reservation = await this.prisma.$transaction(
       async (tx) => {
         const lock = `user:${userId}`;
         await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock}, 0)) IS NULL`;
@@ -70,65 +98,55 @@ export class PaymentsService {
             paidAt: null,
             offerReleasedAt: null,
             expiresAt: { gt: now },
-            paymentLinkId: mock
-              ? { startsWith: MOCK_PREFIX }
-              : { not: { startsWith: MOCK_PREFIX } },
+            ...(mock
+              ? { paymentLinkId: { startsWith: MOCK_PREFIX } }
+              : {
+                  OR: [
+                    { paymentLinkId: null },
+                    { paymentLinkId: { not: { startsWith: MOCK_PREFIX } } },
+                  ],
+                }),
           },
           orderBy: { expiresAt: 'desc' },
         });
-        if (pending) return pending;
+        if (pending) return { order: pending, issue: false } as const;
 
-        const amount = await getCheckoutAmount(tx, userId, mock, (orderCode) =>
-          this.provider().paymentRequests.get(orderCode),
-        );
+        if (!mock) {
+          this.provider();
+          if (!this.config.get('PAYOS_RETURN_URL')) {
+            throw new ServiceUnavailableException('PAYOS_RETURN_URL_NOT_CONFIGURED');
+          }
+          const recent = await tx.cafeDetailPayment.count({
+            where: {
+              userId,
+              expiresAt: { gt: new Date(now.getTime() - (60 - CHECKOUT_MINUTES) * 60_000) },
+            },
+          });
+          if (recent >= HOURLY_CHECKOUT_LIMIT) {
+            throw new HttpException('CAFE_CHECKOUT_RATE_LIMIT', HttpStatus.TOO_MANY_REQUESTS);
+          }
+        }
+
+        const amount = await getCheckoutAmount(tx, userId, mock);
         if (amount === null) return 'offer-reserved' as const;
-        const expiresAt = new Date(Date.now() + CHECKOUT_MINUTES * 60_000);
+        const expiredAt = Math.floor(Date.now() / 1000) + CHECKOUT_MINUTES * 60;
+        const expiresAt = new Date(expiredAt * 1000);
         const orderCode = randomInt(100_000_000_000_000, 350_000_000_000_000);
         const order = await tx.cafeDetailPayment.create({
-          data: { orderCode: BigInt(orderCode), userId, expiresAt, amount },
-        });
-        if (mock) {
-          return tx.cafeDetailPayment.update({
-            where: { orderCode: order.orderCode },
-            data: {
-              paymentLinkId: `${MOCK_PREFIX}${orderCode}`,
-              qrCode: `Cafe Maps demo order ${orderCode}. No bank transfer.`,
-            },
-          });
-        }
-
-        const payos = this.provider();
-        const returnUrl = this.config.get<string>('PAYOS_RETURN_URL');
-        if (!returnUrl) throw new ServiceUnavailableException('PAYOS_RETURN_URL_NOT_CONFIGURED');
-
-        try {
-          const link = await payos.paymentRequests.create({
-            orderCode,
+          data: {
+            orderCode: BigInt(orderCode),
+            userId,
+            expiresAt,
             amount,
-            description: 'Cafe Maps 30 ngay',
-            returnUrl,
-            cancelUrl: returnUrl,
-            expiredAt: Math.floor(expiresAt.getTime() / 1000),
-          });
-          if (
-            link.orderCode !== orderCode ||
-            link.amount !== amount ||
-            !link.paymentLinkId ||
-            !link.qrCode ||
-            new URL(link.checkoutUrl).protocol !== 'https:'
-          )
-            throw new Error('Invalid checkout response');
-          return await tx.cafeDetailPayment.update({
-            where: { orderCode: order.orderCode },
-            data: {
-              paymentLinkId: link.paymentLinkId,
-              checkoutUrl: link.checkoutUrl,
-              qrCode: link.qrCode,
-            },
-          });
-        } catch {
-          throw new BadGatewayException('PAYOS_CHECKOUT_FAILED');
-        }
+            ...(mock
+              ? {
+                  paymentLinkId: `${MOCK_PREFIX}${orderCode}`,
+                  qrCode: `Cafe Maps demo order ${orderCode}. No bank transfer.`,
+                }
+              : { nextReconcileAt: expiresAt }),
+          },
+        });
+        return { order, issue: !mock } as const;
       },
       {
         isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
@@ -136,8 +154,10 @@ export class PaymentsService {
         timeout: 12_000,
       },
     );
-    if (!payment) return { status: 'paid' } as const;
-    if (payment === 'offer-reserved') throw new ConflictException('CAFE_LAUNCH_OFFER_RESERVED');
+    if (!reservation) return { status: 'paid' } as const;
+    if (reservation === 'offer-reserved') throw new ConflictException('CAFE_LAUNCH_OFFER_RESERVED');
+    const payment = reservation.issue ? await this.issueLink(reservation.order) : reservation.order;
+    if (!payment.qrCode) throw new ConflictException('CAFE_CHECKOUT_PREPARING');
 
     return {
       status: 'pending' as const,
@@ -146,19 +166,139 @@ export class PaymentsService {
       expiresAt: payment.expiresAt,
       checkoutUrl: payment.checkoutUrl,
       mock,
-      qrImage: await toDataURL(payment.qrCode!, { width: 256 }),
+      qrImage: await toDataURL(payment.qrCode, { width: 256 }),
     };
+  }
+
+  private async issueLink(order: { orderCode: bigint; amount: number; expiresAt: Date }) {
+    try {
+      const returnUrl = this.config.getOrThrow<string>('PAYOS_RETURN_URL');
+      const link = await this.provider().paymentRequests.create({
+        orderCode: Number(order.orderCode),
+        amount: order.amount,
+        description: 'Cafe Maps 30 ngay',
+        returnUrl,
+        cancelUrl: returnUrl,
+        expiredAt: order.expiresAt.getTime() / 1000,
+      });
+      const checkoutUrl = new URL(link.checkoutUrl);
+      if (
+        link.orderCode !== Number(order.orderCode) ||
+        link.amount !== order.amount ||
+        !link.paymentLinkId ||
+        !link.qrCode ||
+        checkoutUrl.origin !== 'https://pay.payos.vn' ||
+        checkoutUrl.username ||
+        checkoutUrl.password
+      )
+        throw new Error('Invalid checkout response');
+
+      return await this.prisma.cafeDetailPayment.update({
+        where: { orderCode: order.orderCode, offerReleasedAt: null },
+        data: {
+          paymentLinkId: link.paymentLinkId,
+          checkoutUrl: checkoutUrl.href,
+          qrCode: link.qrCode,
+          nextReconcileAt: new Date(Date.now() + 20_000),
+        },
+      });
+    } catch {
+      await this.prisma.cafeDetailPayment
+        .updateMany({
+          where: { orderCode: order.orderCode, paymentLinkId: null, offerReleasedAt: null },
+          data: { offerReleasedAt: new Date(), nextReconcileAt: null },
+        })
+        .catch(() => this.logger.warn(`Unable to release checkout ${order.orderCode}; will retry`));
+      throw new BadGatewayException('PAYOS_CHECKOUT_FAILED');
+    }
+  }
+
+  async reconcileDue() {
+    if (
+      this.reconciling ||
+      !this.config.get('PAYOS_CLIENT_ID') ||
+      !this.config.get('PAYOS_API_KEY') ||
+      !this.config.get('PAYOS_CHECKSUM_KEY')
+    )
+      return;
+    this.reconciling = true;
+    try {
+      const orders = await this.prisma.$queryRaw<
+        Array<{
+          orderCode: bigint;
+          paymentLinkId: string | null;
+          amount: number;
+        }>
+      >`
+        WITH due AS (
+          SELECT order_code FROM cafe_detail_payments
+          WHERE next_reconcile_at <= now()
+          ORDER BY next_reconcile_at
+          LIMIT 10 FOR UPDATE SKIP LOCKED
+        )
+        UPDATE cafe_detail_payments AS p
+        SET next_reconcile_at = now() + CASE
+          WHEN p.expires_at < now() - interval '24 hours' THEN interval '24 hours'
+          WHEN p.expires_at < now() - interval '10 minutes' THEN interval '10 minutes'
+          ELSE interval '60 seconds'
+        END
+        FROM due WHERE p.order_code = due.order_code
+        RETURNING p.order_code AS "orderCode", p.payment_link_id AS "paymentLinkId", p.amount
+      `;
+      const payos = this.provider();
+      await Promise.all(
+        orders.map(async ({ orderCode, paymentLinkId, amount }) => {
+          try {
+            if (paymentLinkId) {
+              const link = await payos.paymentRequests.get(Number(orderCode));
+              if (
+                link.id !== paymentLinkId ||
+                link.orderCode !== Number(orderCode) ||
+                link.amount !== amount
+              ) {
+                this.logger.warn(`Unexpected PayOS status response for order ${orderCode}`);
+                return;
+              }
+              if (
+                link.status === 'PAID' &&
+                link.amountPaid === amount &&
+                link.amountRemaining === 0
+              ) {
+                await this.settle(orderCode, paymentLinkId, { amount });
+                return;
+              }
+              if (
+                link.amountPaid !== 0 ||
+                !['EXPIRED', 'CANCELLED', 'FAILED'].includes(link.status)
+              )
+                return;
+            }
+            await this.prisma.cafeDetailPayment.updateMany({
+              where: { orderCode, paymentLinkId, paidAt: null, offerReleasedAt: null },
+              data: { offerReleasedAt: new Date(), nextReconcileAt: null },
+            });
+          } catch {
+            this.logger.warn(`Unable to reconcile PayOS order ${orderCode}; will retry`);
+          }
+        }),
+      );
+    } catch {
+      this.logger.error('Unable to load due PayOS orders; will retry');
+    } finally {
+      this.reconciling = false;
+    }
   }
 
   async status(userId: string, orderCode: number) {
     const order = await this.prisma.cafeDetailPayment.findFirst({
       where: { orderCode: paymentOrderCode(orderCode), userId },
-      select: { expiresAt: true, paidAt: true },
+      select: { expiresAt: true, paidAt: true, offerReleasedAt: true },
     });
     if (!order) throw new NotFoundException();
-    return {
-      status: order.paidAt ? 'paid' : order.expiresAt <= new Date() ? 'expired' : 'pending',
-    };
+    if (order.paidAt) return { status: 'paid' } as const;
+    if (order.offerReleasedAt || order.expiresAt <= new Date())
+      return { status: 'expired' } as const;
+    return { status: 'pending' } as const;
   }
 
   async webhook(event: Webhook) {
@@ -220,10 +360,9 @@ export class PaymentsService {
           where: {
             orderCode,
             paidAt: null,
-            offerReleasedAt: null,
-            ...(mockUserId && { expiresAt: { gt: now } }),
+            ...(mockUserId && { offerReleasedAt: null, expiresAt: { gt: now } }),
           },
-          data: { paidAt: now },
+          data: { paidAt: now, nextReconcileAt: null, offerReleasedAt: null },
         });
         if (count) {
           await tx.$executeRaw`

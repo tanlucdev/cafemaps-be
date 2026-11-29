@@ -67,6 +67,7 @@ const requestTiming = (req: Request, res: Response, next: NextFunction) => {
 async function bootstrap() {
   console.log(JSON.stringify({ type: 'app.bootstrap.start' }));
   const app = await NestFactory.create(AppModule);
+  app.enableShutdownHooks();
 
   app.use(requestTiming);
   app.use(compression());

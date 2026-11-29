@@ -1,5 +1,5 @@
 import { test } from 'node:test';
-import * as assert from 'node:assert/strict';
+import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaClient, Role } from '@prisma/client';

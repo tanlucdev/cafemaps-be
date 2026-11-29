@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
-import sharp = require('sharp');
+import sharp from 'sharp';
 import { ownerFixture } from './owner-r2.fixture';
 
 const enabled = Boolean(process.env.OWNER_R2_TEST_DATABASE_URL);
