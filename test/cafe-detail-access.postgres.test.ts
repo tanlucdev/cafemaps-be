@@ -121,7 +121,7 @@ test('monthly detail access through HTTP and PostgreSQL', { skip: !apiUrl || !db
       const { response, payload } = await checked(guest, 200, path);
       assert.equal(response.headers.get('set-cookie'), null);
       assert.doesNotMatch(JSON.stringify(payload), /Private detail|album\.webp|menu\.webp/);
-      if (path.startsWith('/cafes?')) assert.equal(payload.data.length, 9);
+      if (path.startsWith('/cafes?')) assert.equal(payload.data.length, 6);
     }
     assert.equal((await free(account.id)).length, 0);
 

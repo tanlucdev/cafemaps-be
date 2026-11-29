@@ -39,10 +39,11 @@ export class CafesController {
   ) {}
 
   @Get()
+  @UseGuards(OptionalJwtAuthGuard)
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'List cafes with filters and pagination' })
-  findAll(@Query() filter: CafeFilterDto) {
-    return this.cafesService.findAll(filter);
+  findAll(@Query() filter: CafeFilterDto, @CurrentUser() user?: { id: string }) {
+    return this.cafesService.findAll(filter, user);
   }
 
   @Get('detail-quota')
@@ -74,10 +75,11 @@ export class CafesController {
   }
 
   @Get('nearby/discovery')
+  @UseGuards(OptionalJwtAuthGuard)
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Find nearby cafe previews' })
-  findNearbyDiscovery(@Query() filter: CafeFilterDto) {
-    return this.cafesService.findNearbyDiscovery(filter);
+  findNearbyDiscovery(@Query() filter: CafeFilterDto, @CurrentUser() user?: { id: string }) {
+    return this.cafesService.findNearbyDiscovery(filter, user);
   }
 
   // Specific routes must be placed BEFORE /:slug

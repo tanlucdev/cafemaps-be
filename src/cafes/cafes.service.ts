@@ -34,12 +34,12 @@ export class CafesService {
     });
   }
 
-  async findAll(filter: CafeFilterDto) {
+  async findAll(filter: CafeFilterDto, user?: { id: string }) {
     const { locale, district, districts, search, priceRange, vibes, purposes, tags, hours, chainId } =
       filter;
     const { page = 1, limit = 12, sort, openNow } = filter;
 
-    if (!sort || sort === 'popular') return this.findAllPopular(filter, page, limit);
+    if (!sort || sort === 'popular') return this.findAllPopular(filter, page, limit, user);
 
     const and: any[] = [];
     const selectedDistricts = districts?.length ? districts : district ? [district] : [];
@@ -82,14 +82,18 @@ export class CafesService {
       ...(and.length && { AND: and }),
     };
 
+    const skip = (page - 1) * limit;
+    const take = readableCafeCount(skip, limit, user);
     const [cafes, total] = await Promise.all([
-      this.prisma.cafe.findMany({
-        where,
-        skip: (page - 1) * limit,
-        take: limit,
-        orderBy: cafeOrderBy(sort),
-        select: cafeListSelect,
-      }),
+      take
+        ? this.prisma.cafe.findMany({
+            where,
+            skip,
+            take,
+            orderBy: cafeOrderBy(sort),
+            select: cafeListSelect,
+          })
+        : [],
       this.prisma.cafe.count({ where }),
     ]);
     const { totalByCafe } = await this.getVoteCountMaps(cafes.map((cafe) => cafe.id));
@@ -98,21 +102,23 @@ export class CafesService {
       this.serializeListCafe(cafe, locale, 0, totalByCafe.get(cafe.id) ?? 0),
     );
 
-    return cafePage(data, total, page, limit);
+    return cafePage(data, total, page, limit, user);
   }
 
   private async findAllPopular(
     filter: CafeFilterDto,
     page: number,
     limit: number,
+    user?: { id: string },
   ) {
     const offset = Math.min((page - 1) * limit, Number.MAX_SAFE_INTEGER);
+    const take = readableCafeCount(offset, limit, user);
     const rows = await this.prisma.$queryRaw<
       { total: number; id: string | null; weeklyVoteCount: number; voteCount: number }[]
-    >(popularPageQuery(filter, offset, limit));
+    >(popularPageQuery(filter, offset, take));
     const total = rows[0]?.total ?? 0;
     const ids = rows.flatMap(({ id }) => (id === null ? [] : [id]));
-    if (!ids.length) return cafePage([], total, page, limit);
+    if (!ids.length) return cafePage([], total, page, limit, user);
 
     const cafes = await this.prisma.cafe.findMany({
       where: { id: { in: ids }, isPublished: true, isHidden: false },
@@ -124,7 +130,7 @@ export class CafesService {
       return cafe ? [this.serializeListCafe(cafe, filter.locale, weeklyVoteCount, voteCount)] : [];
     });
 
-    return cafePage(data, total, page, limit);
+    return cafePage(data, total, page, limit, user);
   }
 
   private serializeListCafe(cafe: any, locale?: string, weeklyVoteCount = 0, voteCount = 0) {
@@ -379,7 +385,7 @@ export class CafesService {
       .sort((a, b) => Number(a.distance_km) - Number(b.distance_km));
   }
 
-  async findNearbyDiscovery(filter: CafeFilterDto) {
+  async findNearbyDiscovery(filter: CafeFilterDto, user?: { id: string }) {
     if (filter.lat == null || filter.lng == null) {
       throw new Error('Nearby discovery requires lat and lng');
     }
@@ -392,7 +398,10 @@ export class CafesService {
     `;
     const count = Number(total);
     const pageStart = (page - 1) * limit;
-    const readableOnPage = Math.max(0, Math.min(limit, count - pageStart));
+    const readableOnPage = Math.max(
+      0,
+      Math.min(readableCafeCount(pageStart, limit, user), count - pageStart),
+    );
     const rows = readableOnPage
       ? await this.prisma.$queryRaw<any[]>(
           discoveryPageQuery(filter, where, pageStart, readableOnPage),
@@ -407,7 +416,7 @@ export class CafesService {
       ),
     );
     const data = await this.enrichDiscoveryRoutes(cafes, filter);
-    return cafePage(data, count, page, limit);
+    return cafePage(data, count, page, limit, user);
   }
 
   private async enrichDiscoveryRoutes(cafes: any[], filter: CafeFilterDto) {
@@ -518,8 +527,31 @@ export class CafesService {
   }
 }
 
-function cafePage<T>(data: T[], total: number, page: number, limit: number) {
-  return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
+// ponytail: the guest cap is fixed. Make it configurable if discovery adds access tiers.
+const GUEST_VISIBLE_CAFES = 15;
+
+function readableCafeCount(offset: number, limit: number, user?: { id: string }) {
+  return user ? limit : Math.min(limit, Math.max(0, GUEST_VISIBLE_CAFES - offset));
+}
+
+function cafePage<T>(data: T[], total: number, page: number, limit: number, user?: { id: string }) {
+  const totalPages = Math.ceil(total / limit);
+  const meta = { total, page, limit, totalPages };
+  if (user) return { data, meta };
+
+  const pageCapacity = Math.max(0, Math.min(limit, total - (page - 1) * limit));
+  return {
+    data,
+    meta: {
+      ...meta,
+      discovery: {
+        displayTotal: total,
+        totalPages,
+        teaserSlots: Math.max(0, pageCapacity - data.length),
+        previewTotal: GUEST_VISIBLE_CAFES,
+      },
+    },
+  };
 }
 
 function discoveryWhere(filter: CafeFilterDto) {
