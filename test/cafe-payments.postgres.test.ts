@@ -274,6 +274,39 @@ test(
       await call(mockPath, 404, { method: 'POST', headers: stranger });
 
       assert.equal((await call(pricingPath, 200)).payload.launchRemaining, 4);
+      const englishBuyer = await register();
+      const englishPath = checkoutPath + '?locale=en';
+      const englishPricing = (await call(pricingPath + '?locale=en', 200)).payload;
+      assert.equal(englishPricing.standardPrice, 26_000);
+      assert.equal(englishPricing.displayUsd, 1);
+      const englishOptions = { method: 'POST', headers: englishBuyer };
+      const englishOrder = (await call(englishPath, 201, englishOptions)).payload;
+      assert.equal(englishOrder.amount, englishPricing.standardPrice);
+      assert.equal(englishOrder.displayUsd, englishPricing.displayUsd);
+      assert.equal(amounts.get(englishOrder.orderCode), 26_000);
+      assert.equal(
+        (await call(englishPath, 201, englishOptions)).payload.orderCode,
+        englishOrder.orderCode,
+      );
+      assert.equal(
+        (await call(checkoutPath, 409, englishOptions)).payload.message,
+        'CAFE_CHECKOUT_LOCALE_MISMATCH',
+      );
+      await deliver(
+        {
+          ...event,
+          amount: 26_000,
+          orderCode: englishOrder.orderCode,
+          paymentLinkId: links.get(englishOrder.orderCode)!,
+        },
+        true,
+      );
+      assert.equal(
+        (await call(checkoutPath + '/' + englishOrder.orderCode, 200, { headers: englishBuyer }))
+          .payload.status,
+        'paid',
+      );
+      assert.equal((await call(pricingPath, 200)).payload.launchRemaining, 4);
       const participants = await Promise.all(Array.from({ length: 5 }, () => register()));
       const batch = await Promise.all(
         participants.map(async (headers) => {

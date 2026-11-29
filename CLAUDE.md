@@ -138,7 +138,7 @@ Remove the variable after the test.
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/api/payments/cafe-detail` | JWT. Create or resume a ₫10,000 order and return a QR code. New codes expire after 10 minutes. |
+| POST | `/api/payments/cafe-detail` | JWT. Create or resume an order and return a QR code. New codes expire after 10 minutes. Vietnamese pricing applies by default. Use `?locale=en` for the US$1 display price and a ₫26,000 bank transfer. |
 | GET | `/api/payments/cafe-detail/:orderCode` | JWT. The order owner can check the status while payment is pending. |
 | POST | `/api/payments/payos/webhook` | Requires a PayOS signature. Verify the order amount and grant 30 days of access exactly once. |
 

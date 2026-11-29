@@ -7,6 +7,7 @@ import {
   Param,
   ParseIntPipe,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
@@ -22,9 +23,9 @@ export class PaymentsController {
 
   @Get('cafe-detail/pricing')
   @Header('Cache-Control', 'no-store')
-  @ApiOperation({ summary: 'Read launch pricing and the number of offers not yet paid' })
-  pricing() {
-    return this.payments.pricing();
+  @ApiOperation({ summary: 'Read Pass pricing and launch offer availability' })
+  pricing(@Query('locale') locale?: string) {
+    return this.payments.pricing(locale);
   }
 
   @Post('cafe-detail')
@@ -34,11 +35,11 @@ export class PaymentsController {
   @ApiOperation({
     summary: 'Create or resume a checkout for 30 days of cafe detail access',
     description:
-      'Pending checkouts include the exact amount in VND. The first five buyers pay 10,000 VND, then the price is 19,000 VND.',
+      'Pending checkouts include the exact amount in VND. New English checkouts cost 26,000 VND. The Vietnamese launch price is 10,000 VND, then 19,000 VND.',
   })
   @ApiResponse({ status: 409, description: 'Remaining launch offers are temporarily reserved' })
-  checkout(@CurrentUser() user: { id: string }) {
-    return this.payments.checkout(user.id);
+  checkout(@CurrentUser() user: { id: string }, @Query('locale') locale?: string) {
+    return this.payments.checkout(user.id, locale);
   }
 
   @Get('cafe-detail/:orderCode')

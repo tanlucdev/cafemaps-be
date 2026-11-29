@@ -17,7 +17,7 @@ import { PayOS, type Webhook, type WebhookData } from '@payos/node';
 import { Prisma } from '@prisma/client';
 import { toDataURL } from 'qrcode';
 import { PrismaService } from '../prisma/prisma.service';
-import { getCheckoutAmount, getLaunchPricing, MOCK_PREFIX } from './launch-offer';
+import { ENGLISH_PRICE, getCheckoutAmount, getLaunchPricing, MOCK_PREFIX } from './launch-offer';
 
 const CHECKOUT_MINUTES = 10;
 const HOURLY_CHECKOUT_LIMIT = 6;
@@ -72,11 +72,20 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     return new PayOS({ clientId, apiKey, checksumKey, timeout: 4000, maxRetries: 0 });
   }
 
-  pricing() {
+  pricing(locale?: string) {
+    if (locale === 'en') {
+      return {
+        launchPrice: ENGLISH_PRICE.vnd,
+        standardPrice: ENGLISH_PRICE.vnd,
+        launchLimit: 0,
+        launchRemaining: 0,
+        displayUsd: ENGLISH_PRICE.displayUsd,
+      };
+    }
     return getLaunchPricing(this.prisma, this.mockEnabled());
   }
 
-  async checkout(userId: string) {
+  async checkout(userId: string, locale?: string) {
     const mock = this.mockEnabled();
     if (
       !mock &&
@@ -109,7 +118,12 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
           },
           orderBy: { expiresAt: 'desc' },
         });
-        if (pending) return { order: pending, issue: false } as const;
+        if (pending) {
+          if ((pending.amount === ENGLISH_PRICE.vnd) !== (locale === 'en')) {
+            throw new ConflictException('CAFE_CHECKOUT_LOCALE_MISMATCH');
+          }
+          return { order: pending, issue: false } as const;
+        }
 
         if (!mock) {
           this.provider();
@@ -127,7 +141,8 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
           }
         }
 
-        const amount = await getCheckoutAmount(tx, userId, mock);
+        const amount =
+          locale === 'en' ? ENGLISH_PRICE.vnd : await getCheckoutAmount(tx, userId, mock);
         if (amount === null) return 'offer-reserved' as const;
         const expiredAt = Math.floor(Date.now() / 1000) + CHECKOUT_MINUTES * 60;
         const expiresAt = new Date(expiredAt * 1000);
@@ -163,6 +178,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       status: 'pending' as const,
       orderCode: Number(payment.orderCode),
       amount: payment.amount,
+      ...(payment.amount === ENGLISH_PRICE.vnd && { displayUsd: ENGLISH_PRICE.displayUsd }),
       expiresAt: payment.expiresAt,
       checkoutUrl: payment.checkoutUrl,
       mock,

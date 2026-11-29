@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 const LAUNCH_PRICE = 10_000;
 const STANDARD_PRICE = 19_000;
 const LAUNCH_LIMIT = 5;
+export const ENGLISH_PRICE = { vnd: 26_000, displayUsd: 1 } as const;
 export const MOCK_PREFIX = 'mock:';
 
 function offerFilter(mock: boolean) {
