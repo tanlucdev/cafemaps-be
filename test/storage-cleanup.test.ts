@@ -3,7 +3,7 @@ import * as assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { AddressInfo } from 'node:net';
 import { S3Client } from '@aws-sdk/client-s3';
-import sharp = require('sharp');
+import sharp from 'sharp';
 import { StorageService } from '../src/storage/storage.service';
 import { SubmissionMediaService } from '../src/submissions/submission-media.service';
 

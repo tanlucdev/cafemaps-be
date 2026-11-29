@@ -3,7 +3,7 @@ import * as assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { AddressInfo } from 'node:net';
 import { S3Client } from '@aws-sdk/client-s3';
-import sharp = require('sharp');
+import sharp from 'sharp';
 import { AdminCafesService } from '../src/admin/cafes/admin-cafes.service';
 import {
   getImageStorageProvider,

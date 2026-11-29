@@ -1,5 +1,5 @@
 import { test } from 'node:test';
-import * as assert from 'node:assert/strict';
+import assert from 'node:assert/strict';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { CoffeeMeetupsService } from '../src/coffee-meetups/coffee-meetups.service';
 import { plainToInstance } from 'class-transformer';
