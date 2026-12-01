@@ -23,7 +23,7 @@ export class PaymentsController {
 
   @Get('cafe-detail/pricing')
   @Header('Cache-Control', 'no-store')
-  @ApiOperation({ summary: 'Read Pass pricing and launch offer availability' })
+  @ApiOperation({ summary: 'Read Cafe Maps Plus pricing and launch offer availability' })
   pricing(@Query('locale') locale?: string) {
     return this.payments.pricing(locale);
   }
