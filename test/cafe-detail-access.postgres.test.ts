@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { AddressInfo } from 'node:net';
+import { setTimeout as delay } from 'node:timers/promises';
 import { PrismaClient } from '@prisma/client';
 
 const apiUrl = process.env.CAFE_DETAIL_TEST_API_URL;
@@ -23,6 +24,7 @@ test('monthly detail access through HTTP and PostgreSQL', { skip: !apiUrl || !db
   function browser(base = apiUrl) {
     const cookies = new Map<string, string>();
     return {
+      guestId: () => cookies.get('cafe-detail-guest'),
       get cookie() {
         return [...cookies].map(([key, value]) => `${key}=${value}`).join('; ');
       },
@@ -46,6 +48,8 @@ test('monthly detail access through HTTP and PostgreSQL', { skip: !apiUrl || !db
 
   type Browser = ReturnType<typeof browser>;
   const openPath = (index: number) => `/cafes/${cafes[index].slug}/detail-access`;
+  const readPath = (index: number) => `/cafes/${cafes[index].slug}/detail`;
+  const writePath = (index: number) => `/cafes/${cafes[index].slug}/detail-open`;
 
   async function checked(
     client: Browser,
@@ -66,7 +70,9 @@ test('monthly detail access through HTTP and PostgreSQL', { skip: !apiUrl || !db
   async function quota(client: Browser) {
     const result = await checked(client, 200, '/cafes/detail-quota');
     assert.equal(result.response.headers.get('cache-control'), 'private, no-store');
-    assert.equal(result.response.headers.get('set-cookie'), null);
+    assert.match(result.response.headers.get('set-cookie') ?? '', /cafe-detail-read=.*HttpOnly/);
+    const resetInVietnam = new Date(Date.parse(result.payload.resetAt) + 7 * 60 * 60 * 1000);
+    assert.match(resetInVietnam.toISOString(), /-01T00:00:00.000Z$/);
     return result.payload;
   }
 
@@ -110,7 +116,18 @@ test('monthly detail access through HTTP and PostgreSQL', { skip: !apiUrl || !db
     const guest = browser();
     const accountBrowser = browser();
     const account = await register(accountBrowser, 'merge');
-    assert.deepEqual(await quota(guest), { status: 'limited', remaining: 10, limit: 10 });
+    assert.equal((await quota(guest)).remaining, 10);
+    await checked(browser(), 428, readPath(0));
+    const read = await checked(guest, 200, readPath(0));
+    assert.equal(read.response.headers.get('cache-control'), 'private, no-store');
+    assert.equal(read.payload.cafe.description, 'Private detail');
+    assert.equal(read.payload.recordOpen, true);
+    assert.equal(await prisma.cafeDetailOpen.count({ where: { identity: browsers.at(-1) } }), 0);
+    const copiedGrant = guest.cookie.replace(/cafe-detail-guest=[^;]+; /, '');
+    assert.equal((await fetch(apiUrl + readPath(0), { headers: { Cookie: copiedGrant } })).status, 428);
+    const badSignature = guest.cookie.replace(/(cafe-detail-read=[^.]+\.)(.)/, (_match, prefix, first) =>
+      prefix + (first === 'a' ? 'b' : 'a'));
+    assert.equal((await fetch(apiUrl + readPath(0), { headers: { Cookie: badSignature } })).status, 428);
 
     // Put two test cafés at the same point. Only the visible one should be returned and counted.
     await prisma.$executeRaw`
@@ -142,17 +159,20 @@ test('monthly detail access through HTTP and PostgreSQL', { skip: !apiUrl || !db
     const missing = await fetch(`${apiUrl}${openPath(0)}`, { method: 'POST' });
     assert.equal(missing.status, 428);
     assert.equal((await missing.json()).message, 'DETAIL_COOKIE_REQUIRED');
-    await open(guest, 8, 428);
-    assert.equal(await prisma.cafeDetailOpen.count({ where: { identity: browsers.at(-1) } }), 0);
     for (let i = 8; i < 13; i++) await open(guest, i);
-    assert.deepEqual(await quota(guest), { status: 'limited', remaining: 5, limit: 10 });
+    assert.equal((await quota(guest)).remaining, 5);
     await open(accountBrowser, 0, 428);
     for (let i = 0; i < 8; i++) await open(accountBrowser, i);
 
-    const guestCookie = guest.cookie;
+    const guestCookie = guest.guestId();
     await checked(guest, 201, '/auth/login', 'POST', { email: account.email, password });
-    assert.ok(guest.cookie.startsWith(guestCookie));
-    assert.deepEqual(await quota(guest), { status: 'limited', remaining: 0, limit: 10 });
+    assert.equal(guest.guestId(), guestCookie);
+    await checked(guest, 428, readPath(8));
+    const exhausted = await quota(guest);
+    assert.equal(exhausted.remaining, 0);
+    assert.equal(exhausted.openedCafeIds.length, 10);
+    assert.equal((await checked(guest, 200, readPath(9))).payload.recordOpen, false);
+    await checked(guest, 403, readPath(10));
     assert.deepEqual(
       new Set((await free(account.id)).map(({ cafeId }) => cafeId)),
       new Set(cafes.slice(0, 10).map(({ id }) => id)),
@@ -166,21 +186,29 @@ test('monthly detail access through HTTP and PostgreSQL', { skip: !apiUrl || !db
     }
 
     await prisma.cafeDetailEntitlement.create({
-      data: { userId: account.id, expiresAt: new Date(Date.now() + 60_000) },
+      data: { userId: account.id, expiresAt: new Date(Date.now() + 2500) },
     });
-    assert.equal((await quota(guest)).status, 'unlimited');
+    const { payload: profile } = await checked(guest, 200, '/auth/me');
+    assert.ok(profile.detailPassExpiresAt);
+    const pass = await checked(guest, 200, readPath(10));
+    assert.equal(pass.payload.recordOpen, false);
+    const passCookie = guest.cookie;
+    await checked(guest, 201, '/auth/login', 'POST', { email: account.email, password });
+    await checked(guest, 428, readPath(10));
+    const { payload: renewed } = await checked(guest, 200, '/auth/me');
+    assert.equal(renewed.detailPassExpiresAt, profile.detailPassExpiresAt);
+    assert.notEqual(guest.cookie, passCookie);
     await open(guest, 10);
     await open(guest, 11);
     assert.equal((await free(account.id)).length, 10);
-    await prisma.cafeDetailEntitlement.update({
-      where: { userId: account.id },
-      data: { expiresAt: new Date(0) },
-    });
+    await delay(Math.max(0, Date.parse(profile.detailPassExpiresAt) - Date.now() + 20));
+    await checked(guest, 428, readPath(10));
+    assert.equal((await quota(guest)).remaining, 0);
     await open(guest, 9);
     await open(guest, 10, 403);
     await checked(guest, 201, '/auth/logout', 'POST');
-    assert.equal(guest.cookie, guestCookie);
-    assert.deepEqual(await quota(guest), { status: 'login-required' });
+    assert.equal(guest.guestId(), guestCookie);
+    assert.equal((await quota(guest)).status, 'login-required');
     assert.equal((await open(guest, 13, 401)).message, 'DETAIL_LOGIN_REQUIRED');
     await open(guest, 8, 401);
 
@@ -212,8 +240,15 @@ test('monthly detail access through HTTP and PostgreSQL', { skip: !apiUrl || !db
       await new Promise<void>((resolve) => proxy.close(() => resolve()));
     }
 
-    const competing = await Promise.all([9, 10].map((i) => tab.request(openPath(i), 'POST')));
-    assert.deepEqual(competing.map(({ response }) => response.status).sort(), [200, 403]);
+    assert.equal((await quota(tab)).remaining, 1);
+    await checked(tab, 200, readPath(9));
+    await checked(tab, 200, readPath(10));
+    const competing = await Promise.all([9, 10].map((i) => checked(tab, 200, writePath(i), 'POST')));
+    assert.deepEqual(competing.map(({ payload }) => payload.status).sort(), ['granted', 'quota-exhausted']);
+    const winning = competing.findIndex(({ payload }) => payload.status === 'granted') + 9;
+    const retry = await checked(tab, 200, writePath(winning), 'POST');
+    assert.equal(retry.payload.status, 'granted');
+    assert.equal(retry.payload.quota.remaining, 0);
     const current = await free(racer.id);
     assert.equal(current.length, 10);
     const month = new Intl.DateTimeFormat('sv-SE', {
@@ -232,6 +267,9 @@ test('monthly detail access through HTTP and PostgreSQL', { skip: !apiUrl || !db
       where: { browser: browsers.at(-1), month },
       data: { month: old },
     });
+    const newMonth = await quota(tab);
+    assert.equal(newMonth.remaining, 10);
+    assert.deepEqual(newMonth.openedCafeIds, []);
     await open(tab, 13);
     assert.equal((await free(racer.id)).filter((row) => row.month === month).length, 1);
     await checked(tab, 201, '/auth/logout', 'POST');
@@ -247,11 +285,14 @@ test('monthly detail access through HTTP and PostgreSQL', { skip: !apiUrl || !db
 
     if (measureUrl) {
       const observer = browser(measureUrl);
-      assert.deepEqual(await quota(observer), { status: 'measure' });
+      assert.equal((await quota(observer)).status, 'measure');
       const measured = await register(observer, 'measure');
-      await open(observer, 0, 428);
-      for (let i = 0; i < 12; i++) await open(observer, i);
-      await open(observer, 11);
+      assert.equal((await quota(observer)).status, 'measure');
+      for (let i = 0; i < 12; i++) {
+        await checked(observer, 200, readPath(i));
+        assert.equal((await checked(observer, 200, writePath(i), 'POST')).payload.status, 'granted');
+      }
+      await checked(observer, 200, writePath(11), 'POST');
       assert.equal((await free(measured.id)).length, 10);
       assert.equal(
         await prisma.cafeDetailOpen.count({ where: { identity: `user:${measured.id}` } }),
