@@ -3,7 +3,13 @@ import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
 import { parseCookies } from '../services/auth-cookie.service';
+import { Request } from 'express';
 import { PrismaService } from '../../prisma/prisma.service';
+
+export function extractAuthToken(req: Request, config: ConfigService) {
+  return parseCookies(req?.headers?.cookie)[config.get<string>('JWT_COOKIE_NAME') || 'cafe-auth-token']
+    || ExtractJwt.fromAuthHeaderAsBearerToken()(req);
+}
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -12,10 +18,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     private readonly prisma: PrismaService,
   ) {
     super({
-      jwtFromRequest: (req) =>
-        parseCookies(req?.headers?.cookie)[
-          config.get<string>('JWT_COOKIE_NAME') || 'cafe-auth-token'
-        ] || ExtractJwt.fromAuthHeaderAsBearerToken()(req),
+      jwtFromRequest: (req) => extractAuthToken(req, config),
       secretOrKey: config.get<string>('JWT_SECRET'),
     });
   }

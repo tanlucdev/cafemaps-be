@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Patch,
   Post,
   Query,
@@ -105,8 +106,15 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Get current user info' })
-  getMe(@CurrentUser() user: any) {
-    return this.authService.getMe(user.id);
+  @Header('Cache-Control', 'private, no-store')
+  async getMe(
+    @CurrentUser() user: { id: string },
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const profile = await this.authService.getMe(user.id);
+    if (!profile) return null;
+    return { ...profile, detailPassExpiresAt: await this.detailAccess.pass(req, res, user) };
   }
 
   @Patch('profile')

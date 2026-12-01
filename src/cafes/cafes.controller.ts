@@ -14,7 +14,7 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { JwtService } from '@nestjs/jwt';
 import { Request, Response } from 'express';
 import { CafeDetailAccessService } from '../cafe-detail-access/cafe-detail-access.service';
@@ -50,8 +50,12 @@ export class CafesController {
   @UseGuards(OptionalJwtAuthGuard)
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Read the current monthly cafe detail quota without consuming an open' })
-  detailQuota(@Req() req: Request, @CurrentUser() user?: { id: string }) {
-    return this.detailAccess.quota(this.detailAccess.readBrowser(req.headers.cookie), user?.id);
+  detailQuota(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @CurrentUser() user?: { id: string },
+  ) {
+    return this.detailAccess.quota(req, res, user);
   }
 
   @Get('sitemap/entries')
@@ -82,7 +86,6 @@ export class CafesController {
     return this.cafesService.findNearbyDiscovery(filter, user);
   }
 
-  // Specific routes must be placed BEFORE /:slug
   @Get('nearby')
   @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'Find cafes near a location (PostGIS, optional OSRM route distance)' })
@@ -219,6 +222,48 @@ export class CafesController {
     }
   }
 
+  @Get(':slug/detail')
+  @UseGuards(OptionalJwtAuthGuard)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Read cafe detail with a valid read grant' })
+  async readDetail(
+    @Param('slug') slug: string,
+    @Query('locale') locale: string | undefined,
+    @Req() req: Request,
+    @CurrentUser() user?: { id: string },
+  ) {
+    const grant = this.detailAccess.readGrant(req, user);
+    if (grant.status === 'login-required') throw new UnauthorizedException('DETAIL_LOGIN_REQUIRED');
+    if (grant.openedOnly) {
+      const cafeId = await this.cafesService.findPublicCafeId(slug);
+      if (!grant.openedOnly.includes(cafeId)) {
+        if (!user) throw new UnauthorizedException('DETAIL_GUEST_QUOTA_EXHAUSTED');
+        throw new ForbiddenException('DETAIL_QUOTA_EXHAUSTED');
+      }
+      slug = cafeId;
+    }
+    return {
+      cafe: await this.cafesService.findBySlug(slug, locale),
+      recordOpen: grant.status !== 'unlimited' && !grant.openedOnly,
+      expiresAt: new Date(grant.expires),
+    };
+  }
+
+  @Post(':slug/detail-open')
+  @UseGuards(OptionalJwtAuthGuard)
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Record one distinct monthly open and return the authoritative quota' })
+  async recordDetailOpen(
+    @Param('slug') slug: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @CurrentUser() user?: { id: string },
+  ) {
+    const cafeId = await this.cafesService.findPublicCafeId(slug);
+    return this.detailAccess.recordOpen(req, res, cafeId, user);
+  }
+
   @Post(':slug/detail-access')
   @UseGuards(OptionalJwtAuthGuard)
   @HttpCode(200)
@@ -227,9 +272,6 @@ export class CafesController {
     summary: 'Open cafe detail and record one distinct monthly access',
     description: 'Includes imageSourceUsernames for gallery credits and experienceUrls for original posts.',
   })
-  @ApiResponse({ status: 428, description: 'Retry with the guest cookie sent in Set-Cookie' })
-  @ApiResponse({ status: 401, description: 'Sign in to open cafe details' })
-  @ApiResponse({ status: 403, description: 'Account monthly limit reached' })
   async openDetail(
     @Param('slug') slug: string,
     @Query('locale') locale: string | undefined,
