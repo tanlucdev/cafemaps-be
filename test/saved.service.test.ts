@@ -28,12 +28,12 @@ function createService(overrides: any = {}) {
 test('getCollections merges empty folders and folders used by saved cafes', async () => {
   const { service } = createService({
     prisma: {
-      savedCollection: {
-        findMany: async () => [{ name: 'Dates', createdAt: new Date('2026-01-01') }],
-      },
-      savedCafe: {
-        findMany: async () => [{ collectionName: 'Work' }, { collectionName: null }],
-      },
+      $queryRaw: async () => [
+        { name: 'Dates', createdAt: new Date('2026-01-01') },
+        { name: 'WORK', createdAt: new Date('2026-01-01') },
+        { name: ' Work ', createdAt: null },
+        { name: 'work', createdAt: null },
+      ],
     },
   });
 
@@ -63,19 +63,20 @@ test('saved cafes only expose visible published cafes', async () => {
   });
 });
 
-test('deleteCollection clears saved cafes then removes empty folder', async () => {
-  const calls: string[] = [];
+test('deleteCollection clears exact legacy aliases scoped to the current user', async () => {
+  const calls: unknown[] = [];
   const { service } = createService({
     prisma: {
+      $queryRaw: async () => [{ name: 'Dates' }, { name: ' dates ' }, { name: 'Work' }],
       savedCafe: {
         updateMany: async (args: any) => {
-          calls.push(`cafes:${args.where.collectionName}:${args.data.collectionName}`);
+          calls.push(args);
           return { count: 2 };
         },
       },
       savedCollection: {
         deleteMany: async (args: any) => {
-          calls.push(`folder:${args.where.name}`);
+          calls.push(args);
           return { count: 1 };
         },
       },
@@ -83,7 +84,11 @@ test('deleteCollection clears saved cafes then removes empty folder', async () =
   });
 
   assert.deepEqual(await service.deleteCollection('user-1', 'Dates'), { deleted: true });
-  assert.deepEqual(calls, ['cafes:Dates:null', 'folder:Dates']);
+  const aliases = { in: ['Dates', ' dates '] };
+  assert.deepEqual(calls, [
+    { where: { userId: 'user-1', collectionName: aliases }, data: { collectionName: null } },
+    { where: { userId: 'user-1', name: aliases } },
+  ]);
 });
 
 test('moveToCollection accepts null to move a cafe back to All', async () => {

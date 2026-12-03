@@ -4,6 +4,7 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { SaveCafeDto } from './dto/save-cafe.dto';
 import { serializeLocalizedCafe } from '../cafes/cafe.mapper';
@@ -105,27 +106,39 @@ export class SavedService {
     });
   }
 
-  async getCollections(userId: string) {
-    const [created, used] = await Promise.all([
-      this.prisma.savedCollection.findMany({
-        where: { userId },
-        select: { name: true, createdAt: true },
-        orderBy: { name: 'asc' },
-      }),
-      this.prisma.savedCafe.findMany({
-        where: { userId },
-        select: { collectionName: true },
-        distinct: ['collectionName'],
-      }),
-    ]);
+  private collectionRows(db: Prisma.TransactionClient, userId: string) {
+    return db.$queryRaw<{ name: string; createdAt: Date | null }[]>`
+      SELECT name, "createdAt"
+      FROM (
+        SELECT name, created_at AS "createdAt"
+        FROM saved_collections
+        WHERE user_id = ${userId}::uuid
+        UNION ALL
+        SELECT collection_name, NULL
+        FROM saved_cafes
+        WHERE user_id = ${userId}::uuid AND collection_name IS NOT NULL
+        GROUP BY collection_name
+      ) names
+      ORDER BY ("createdAt" IS NOT NULL) DESC, name ASC
+    `;
+  }
 
+  async getCollections(userId: string) {
+    const collections = await this.collectionRows(this.prisma, userId);
     const names = new Map<string, { name: string; createdAt?: Date }>();
-    for (const collection of created) {
-      names.set(collection.name.toLowerCase(), collection);
-    }
-    for (const item of used) {
-      const name = item.collectionName?.trim();
-      if (name) names.set(name.toLowerCase(), { name });
+    const usedNames = new Set<string>();
+    for (const { name: original, createdAt } of collections) {
+      if (createdAt) {
+        const key = original.trim().toLowerCase();
+        if (!names.has(key)) names.set(key, { name: original, createdAt });
+        continue;
+      }
+
+      const name = original.trim();
+      const key = name.toLowerCase();
+      if (!name || usedNames.has(key)) continue;
+      usedNames.add(key);
+      names.set(key, { name });
     }
 
     return Array.from(names.values()).sort((a, b) => a.name.localeCompare(b.name));
@@ -141,11 +154,18 @@ export class SavedService {
     });
   }
 
+  private async collectionVariants(db: Prisma.TransactionClient, userId: string, name: string) {
+    const key = name.toLowerCase();
+    const rows = await this.collectionRows(db, userId);
+    return rows.filter((row) => row.name.trim().toLowerCase() === key).map((row) => row.name);
+  }
+
   async renameCollection(userId: string, rawOldName: string, rawNewName: string) {
-    const oldName = this.collectionName(decodeURIComponent(rawOldName));
+    const oldName = this.collectionName(rawOldName);
     const newName = this.collectionName(rawNewName);
 
     return this.prisma.$transaction(async (tx) => {
+      const names = await this.collectionVariants(tx, userId, oldName);
       const collection = await tx.savedCollection.upsert({
         where: { userId_name: { userId, name: newName } },
         update: {},
@@ -153,26 +173,29 @@ export class SavedService {
         select: { name: true, createdAt: true },
       });
       await tx.savedCafe.updateMany({
-        where: { userId, collectionName: oldName },
+        where: { userId, collectionName: { in: names } },
         data: { collectionName: newName },
       });
-      if (oldName !== newName) {
-        await tx.savedCollection.deleteMany({ where: { userId, name: oldName } });
-      }
+      await tx.savedCollection.deleteMany({
+        where: { userId, name: { in: names, not: newName } },
+      });
       return collection;
     });
   }
 
   async deleteCollection(userId: string, rawName: string) {
-    const name = this.collectionName(decodeURIComponent(rawName));
+    const name = this.collectionName(rawName);
 
-    await this.prisma.$transaction([
-      this.prisma.savedCafe.updateMany({
-        where: { userId, collectionName: name },
+    await this.prisma.$transaction(async (tx) => {
+      const names = await this.collectionVariants(tx, userId, name);
+      await tx.savedCafe.updateMany({
+        where: { userId, collectionName: { in: names } },
         data: { collectionName: null },
-      }),
-      this.prisma.savedCollection.deleteMany({ where: { userId, name } }),
-    ]);
+      });
+      await tx.savedCollection.deleteMany({
+        where: { userId, name: { in: names } },
+      });
+    });
 
     return { deleted: true };
   }
