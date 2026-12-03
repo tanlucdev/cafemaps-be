@@ -83,20 +83,29 @@ export class CafesService {
     };
 
     const skip = (page - 1) * limit;
-    const take = user ? limit : Math.min(limit, Math.max(0, GUEST_VISIBLE_CAFES - skip));
+    const take = readableCafeCount(skip, limit, user);
     const [cafes, total] = await Promise.all([
       take
-        ? this.prisma.cafe.findMany({ where, skip, take, orderBy: cafeOrderBy(sort), select: cafeListSelect })
+        ? this.prisma.cafe.findMany({
+            where,
+            skip,
+            take,
+            orderBy: cafeOrderBy(sort),
+            select: cafeListSelect,
+          })
         : [],
       this.prisma.cafe.count({ where }),
     ]);
-    const { totalByCafe } = await this.getVoteCountMaps(cafes.map((cafe) => cafe.id), false);
+    const { totalByCafe } = await this.getVoteCountMaps(
+      cafes.map((cafe) => cafe.id),
+      { includeWeekly: false },
+    );
 
     const data = cafes.map((cafe) =>
       this.serializeListCafe(cafe, locale, 0, totalByCafe.get(cafe.id) ?? 0),
     );
 
-    return gateCafePage(data, total, page, limit, user);
+    return cafePage(data, total, page, limit, user);
   }
 
   private async findAllPopular(
@@ -106,13 +115,13 @@ export class CafesService {
     user?: { id: string },
   ) {
     const offset = Math.min((page - 1) * limit, Number.MAX_SAFE_INTEGER);
-    const take = user ? limit : Math.min(limit, Math.max(0, GUEST_VISIBLE_CAFES - offset));
+    const take = readableCafeCount(offset, limit, user);
     const rows = await this.prisma.$queryRaw<
       { total: number; id: string | null; weeklyVoteCount: number; voteCount: number }[]
     >(popularPageQuery(filter, offset, take));
     const total = rows[0]?.total ?? 0;
     const ids = rows.flatMap(({ id }) => (id === null ? [] : [id]));
-    if (!ids.length) return gateCafePage([], total, page, limit, user);
+    if (!ids.length) return cafePage([], total, page, limit, user);
 
     const cafes = await this.prisma.cafe.findMany({
       where: { id: { in: ids }, isPublished: true, isHidden: false },
@@ -124,7 +133,7 @@ export class CafesService {
       return cafe ? [this.serializeListCafe(cafe, filter.locale, weeklyVoteCount, voteCount)] : [];
     });
 
-    return gateCafePage(data, total, page, limit, user);
+    return cafePage(data, total, page, limit, user);
   }
 
   private serializeListCafe(cafe: any, locale?: string, weeklyVoteCount = 0, voteCount = 0) {
@@ -146,7 +155,10 @@ export class CafesService {
     if (!source) throw new NotFoundException(`Cafe not found with slug: ${slug}`);
 
     const sourceVibes = normalizeSimilarTags([...(source.vibes ?? []), ...(source.vibesEn ?? [])]);
-    const sourcePurposes = normalizeSimilarTags([...(source.purposes ?? []), ...(source.purposesEn ?? [])]);
+    const sourcePurposes = normalizeSimilarTags([
+      ...(source.purposes ?? []),
+      ...(source.purposesEn ?? []),
+    ]);
     const ranked = await this.prisma.$queryRaw<{ id: string }[]>`
       WITH scored AS (
         SELECT c.id, c.chain_id,
@@ -184,8 +196,9 @@ export class CafesService {
       data: ranked.flatMap(({ id }) => {
         const cafe = cafesById.get(id);
         if (!cafe) return [];
-        const matchedVibe = normalizeSimilarTags([...cafe.vibes, ...cafe.vibesEn])
-          .find((value) => sourceVibes.includes(value));
+        const matchedVibe = normalizeSimilarTags([...cafe.vibes, ...cafe.vibesEn]).find((value) =>
+          sourceVibes.includes(value),
+        );
         return [{ cafe: this.serializeListCafe(cafe), matchedVibe: matchedVibe ?? fallback }];
       }),
     };
@@ -227,20 +240,26 @@ export class CafesService {
     }
   }
 
-  private async getVoteCountMaps(cafeIds: string[], includeWeekly = true) {
+  private async getVoteCountMaps(
+    cafeIds: string[],
+    {
+      db = this.prisma,
+      includeWeekly = true,
+    }: { db?: Prisma.TransactionClient; includeWeekly?: boolean } = {},
+  ) {
     if (!cafeIds.length)
       return { weeklyByCafe: new Map<string, number>(), totalByCafe: new Map<string, number>() };
     const { start, end } = CafeVotesService.weekRange();
     try {
       const [weekly, total] = await Promise.all([
         includeWeekly
-          ? this.prisma.cafeVote.groupBy({
+          ? db.cafeVote.groupBy({
               by: ['cafeId'],
               where: { createdAt: { gte: start, lt: end }, cafeId: { in: cafeIds } },
               _count: { cafeId: true },
             })
           : [],
-        this.prisma.cafeVote.groupBy({
+        db.cafeVote.groupBy({
           by: ['cafeId'],
           where: { cafeId: { in: cafeIds } },
           _count: { cafeId: true },
@@ -257,17 +276,43 @@ export class CafesService {
     }
   }
 
-  async findBySlug(slug: string, locale?: string) {
+  private byPublicSlug(slug: string) {
+    return { ...publicCafeWhere, ...(this.isUuid(slug) ? { id: slug } : { slug }) };
+  }
+
+  async findPublicCafeId(slug: string) {
     const cafe = await this.prisma.cafe.findFirst({
-      where: { ...publicCafeWhere, ...(this.isUuid(slug) ? { id: slug } : { slug }) },
-      include: { chain: { select: { id: true, name: true, slug: true } }, _count: { select: { savedCafes: true } } },
+      where: this.byPublicSlug(slug),
+      select: { id: true },
     });
+    if (!cafe) throw new NotFoundException(`Cafe not found with slug: ${slug}`);
+    return cafe.id;
+  }
 
-    if (!cafe) {
-      throw new NotFoundException(`Cafe not found with slug: ${slug}`);
-    }
+  async findPreview(slug: string, locale?: string) {
+    const cafe = await this.prisma.cafe.findFirst({
+      where: this.byPublicSlug(slug),
+      select: { ...cafeListSelect, googleMapsUrl: true },
+    });
+    if (!cafe) throw new NotFoundException(`Cafe not found with slug: ${slug}`);
+    return this.serializeCafeWithVotes(cafe, locale);
+  }
 
-    const { weeklyByCafe, totalByCafe } = await this.getVoteCountMaps([cafe.id]);
+  async findBySlug(slug: string, locale?: string, db: Prisma.TransactionClient = this.prisma) {
+    const cafe = await db.cafe.findFirst({
+      where: this.byPublicSlug(slug),
+      include: { chain: cafeListSelect.chain, _count: cafeListSelect._count },
+    });
+    if (!cafe) throw new NotFoundException(`Cafe not found with slug: ${slug}`);
+    return this.serializeCafeWithVotes(cafe, locale, db);
+  }
+
+  private async serializeCafeWithVotes(
+    cafe: { id: string },
+    locale?: string,
+    db?: Prisma.TransactionClient,
+  ) {
+    const { weeklyByCafe, totalByCafe } = await this.getVoteCountMaps([cafe.id], { db });
     return this.serializeListCafe(
       cafe,
       locale,
@@ -322,8 +367,6 @@ export class CafesService {
         c.tags, c.tags_en AS "tagsEn",
         c.cover_image AS "coverImage",
         c.cover_image_crop AS "coverImageCrop",
-        c.menu_image AS "menuImage",
-        c.menu_images AS "menuImages",
         ST_Y(c.location::geometry) AS lat,
         ST_X(c.location::geometry) AS lng,
         ROUND(
@@ -389,9 +432,10 @@ export class CafesService {
     `;
     const count = Number(total);
     const pageStart = (page - 1) * limit;
-    const readableOnPage = user
-      ? Math.max(0, Math.min(limit, count - pageStart))
-      : Math.max(0, Math.min(limit, count - pageStart, GUEST_VISIBLE_CAFES - pageStart));
+    const readableOnPage = Math.max(
+      0,
+      Math.min(readableCafeCount(pageStart, limit, user), count - pageStart),
+    );
     const rows = readableOnPage
       ? await this.prisma.$queryRaw<any[]>(
           discoveryPageQuery(filter, where, pageStart, readableOnPage),
@@ -406,7 +450,7 @@ export class CafesService {
       ),
     );
     const data = await this.enrichDiscoveryRoutes(cafes, filter);
-    return gateCafePage(data, count, page, limit, user);
+    return cafePage(data, count, page, limit, user);
   }
 
   private async enrichDiscoveryRoutes(cafes: any[], filter: CafeFilterDto) {
@@ -522,9 +566,10 @@ function normalizeSimilarTags(values: string[]) {
 }
 
 // ECMAScript trim whitespace. ICU lowercases Vietnamese and keeps its accents.
-const similarTrimChars = '\u0009\u000a\u000b\u000c\u000d\u0020\u00a0\u1680'
-  + '\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a'
-  + '\u2028\u2029\u202f\u205f\u3000\ufeff';
+const similarTrimChars =
+  '\u0009\u000a\u000b\u000c\u000d\u0020\u00a0\u1680' +
+  '\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a' +
+  '\u2028\u2029\u202f\u205f\u3000\ufeff';
 
 function similarTagRatio(values: Prisma.Sql, source: string[]) {
   return Prisma.sql`(
@@ -540,44 +585,27 @@ function similarTagRatio(values: Prisma.Sql, source: string[]) {
   )`;
 }
 
-// ponytail: fifteen guest previews are current product policy; promote this to plan configuration only for multiple access tiers.
+// ponytail: the guest cap is fixed. Make it configurable if discovery adds access tiers.
 const GUEST_VISIBLE_CAFES = 15;
 
-type CafePageMeta = {
-  total: number;
-  page: number;
-  limit: number;
-  totalPages: number;
-  discovery?: {
-    displayTotal: number;
-    totalPages: number;
-    teaserSlots: number;
-    previewTotal: number;
-  };
-};
+function readableCafeCount(offset: number, limit: number, user?: { id: string }) {
+  return user ? limit : Math.min(limit, Math.max(0, GUEST_VISIBLE_CAFES - offset));
+}
 
-function gateCafePage<T>(
-  data: T[],
-  total: number,
-  page: number,
-  limit: number,
-  user?: { id: string },
-): { data: T[]; meta: CafePageMeta } {
+function cafePage<T>(data: T[], total: number, page: number, limit: number, user?: { id: string }) {
   const totalPages = Math.ceil(total / limit);
   const meta = { total, page, limit, totalPages };
   if (user) return { data, meta };
 
-  const pageStart = (page - 1) * limit;
-  const visible = data.slice(0, Math.max(0, GUEST_VISIBLE_CAFES - pageStart));
   const pageCapacity = Math.max(0, Math.min(limit, total - (page - 1) * limit));
   return {
-    data: visible,
+    data,
     meta: {
       ...meta,
       discovery: {
         displayTotal: total,
         totalPages,
-        teaserSlots: Math.max(0, pageCapacity - visible.length),
+        teaserSlots: Math.max(0, pageCapacity - data.length),
         previewTotal: GUEST_VISIBLE_CAFES,
       },
     },
@@ -586,7 +614,7 @@ function gateCafePage<T>(
 
 function discoveryWhere(filter: CafeFilterDto) {
   const parts: Prisma.Sql[] = [
-    Prisma.sql`c.is_published = true`,
+    Prisma.sql`c.is_published = true AND c.is_hidden = false`,
     Prisma.sql`c.location IS NOT NULL`,
   ];
   const radiusMeters = (filter.radius ?? 2) * 1000;
@@ -738,7 +766,7 @@ function discoveryPageQuery(
       c.parking_location AS "parkingLocation", c.parking_location_en AS "parkingLocationEn",
       c.vibes, c.vibes_en AS "vibesEn", c.purposes, c.purposes_en AS "purposesEn", c.amenities, c.amenities_en AS "amenitiesEn",
       c.tags, c.tags_en AS "tagsEn", c.cover_image AS "coverImage", c.cover_image_crop AS "coverImageCrop",
-      c.menu_image AS "menuImage", c.menu_images AS "menuImages", c.rating, c.is_featured AS "isFeatured",
+      c.rating, c.is_featured AS "isFeatured",
       c.featured_order AS "featuredOrder", c.view_count AS "viewCount", c.created_at AS "createdAt", c.updated_at AS "updatedAt",
       ST_Y(c.location::geometry) AS lat, ST_X(c.location::geometry) AS lng,
       ROUND((ST_Distance(c.location, ${point}) / 1000)::numeric, 2) AS distance_km,

@@ -190,7 +190,7 @@ export class AuthService {
   }
 
   signAuthToken(userId: string, role: string, authVersion: number) {
-    return this.jwtService.sign({ sub: userId, role, version: authVersion });
+    return this.jwtService.sign({ sub: userId, role, version: authVersion }, { jwtid: crypto.randomUUID() });
   }
 }
 

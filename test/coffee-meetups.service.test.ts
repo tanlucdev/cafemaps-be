@@ -1,5 +1,5 @@
 import { test } from 'node:test';
-import * as assert from 'node:assert/strict';
+import assert from 'node:assert/strict';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { CoffeeMeetupsService } from '../src/coffee-meetups/coffee-meetups.service';
 import { plainToInstance } from 'class-transformer';
@@ -99,12 +99,17 @@ function createPrisma() {
         return { count: reports.length };
       },
     },
-    $queryRaw: async (_sql: TemplateStringsArray, ids: string[]) => ids.map((meetupId) => ({
-      meetupId,
-      accepted: requests.filter((request) => request.meetupId === meetupId && request.status === 'accepted').length,
-      pending: requests.filter((request) => request.meetupId === meetupId && request.status === 'pending').length,
-    })),
-    $transaction: async (arg: any) => Array.isArray(arg) ? Promise.all(arg) : arg(prisma),
+    $queryRaw: async (_sql: TemplateStringsArray, ids: string[]) =>
+      ids.map((meetupId) => ({
+        meetupId,
+        accepted: requests.filter(
+          (request) => request.meetupId === meetupId && request.status === 'accepted',
+        ).length,
+        pending: requests.filter(
+          (request) => request.meetupId === meetupId && request.status === 'pending',
+        ).length,
+      })),
+    $transaction: async (arg: any) => (Array.isArray(arg) ? Promise.all(arg) : arg(prisma)),
   };
   return { prisma, meetups, requests, reports };
 }

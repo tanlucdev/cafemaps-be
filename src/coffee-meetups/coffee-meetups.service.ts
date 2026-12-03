@@ -14,27 +14,38 @@ export class CoffeeMeetupsService {
   constructor(private prisma: PrismaService) {}
 
   async list(dto: CoffeeMeetupListDto) {
-    const page = pageValue(dto.page, 1);
-    const limit = pageValue(dto.limit, 12, 50);
     if (dto.nearMe && (!Number.isFinite(dto.lat) || !Number.isFinite(dto.lng))) {
       throw new BadRequestException('Valid latitude and longitude are required for nearMe');
     }
+    return this.prisma.$transaction((db) => this.listPage(dto, db), {
+      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+    });
+  }
+
+  private async listPage(dto: CoffeeMeetupListDto, db: Prisma.TransactionClient) {
+    const page = pageValue(dto.page, 1);
+    const limit = pageValue(dto.limit, 12, 50);
     const status = dto.available ? ['open'] : ['open', 'full'];
     const now = new Date();
     const date = dateWhere(dto.date);
     const purposes = purposeValues(dto.purpose);
 
     if (!dto.nearMe) {
-      return this.page({
-        isHidden: false,
-        status: { in: status },
-        endsAt: { gt: now },
-        ...(dto.cafeId ? { cafeId: dto.cafeId } : {}),
-        ...(purposes.length ? { purpose: { in: purposes, mode: 'insensitive' } } : {}),
-        ...(dto.area ? { cafe: { district: { contains: dto.area, mode: 'insensitive' } } } : {}),
-        ...date,
-        ...searchWhere(dto.search),
-      }, page, limit);
+      return this.page(
+        db,
+        {
+          isHidden: false,
+          status: { in: status },
+          endsAt: { gt: now },
+          ...(dto.cafeId ? { cafeId: dto.cafeId } : {}),
+          ...(purposes.length ? { purpose: { in: purposes, mode: 'insensitive' } } : {}),
+          ...(dto.area ? { cafe: { district: { contains: dto.area, mode: 'insensitive' } } } : {}),
+          ...date,
+          ...searchWhere(dto.search),
+        },
+        page,
+        limit,
+      );
     }
 
     const radiusMeters = (dto.radiusKm ?? 2) * 1000;
@@ -47,9 +58,13 @@ export class CoffeeMeetupsService {
       : Prisma.empty;
     const point = Prisma.sql`ST_SetSRID(ST_MakePoint(${dto.lng}, ${dto.lat}), 4326)::geography`;
     // The nearby path has always used the radius in place of cafeId.
-    const nearby = await this.prisma.$queryRaw<{
-      total: number; id: string | null; distanceKm: number | null;
-    }[]>`
+    const nearby = await db.$queryRaw<
+      {
+        total: number;
+        id: string | null;
+        distanceKm: number | null;
+      }[]
+    >`
       WITH matched AS (
         SELECT m.id, m.starts_at, c.location
         FROM coffee_meetups m JOIN cafes c ON c.id = m.cafe_id
@@ -58,11 +73,15 @@ export class CoffeeMeetupsService {
           ${purposeFilter}
           ${dto.area ? Prisma.sql`AND c.district ILIKE ${`%${dto.area}%`}` : Prisma.empty}
           ${date.startsAt ? Prisma.sql`AND m.starts_at >= ${date.startsAt.gte} AND m.starts_at < ${date.startsAt.lt}` : Prisma.empty}
-          ${searchPattern ? Prisma.sql`AND (
+          ${
+            searchPattern
+              ? Prisma.sql`AND (
             m.title ILIKE ${searchPattern}
             OR m.external_place_name ILIKE ${searchPattern}
             OR c.name ILIKE ${searchPattern}
-          )` : Prisma.empty}
+          )`
+              : Prisma.empty
+          }
       ), page AS (
         SELECT id, starts_at, ROUND((ST_Distance(location, ${point}) / 1000)::numeric, 2)::float8 AS distance_km
         FROM matched
@@ -75,15 +94,15 @@ export class CoffeeMeetupsService {
       ORDER BY page.distance_km ASC, page.starts_at ASC, page.id ASC
     `;
     const total = nearby[0]?.total ?? 0;
-    const distances = new Map(nearby.flatMap(({ id, distanceKm }) =>
-      id === null || distanceKm === null ? [] : [[id, distanceKm] as const],
-    ));
-    return this.page(
-      { isHidden: false, id: { in: [...distances.keys()] } },
-      page,
-      limit,
-      { distances, total },
+    const distances = new Map(
+      nearby.flatMap(({ id, distanceKm }) =>
+        id === null || distanceKm === null ? [] : [[id, distanceKm] as const],
+      ),
     );
+    return this.page(db, { isHidden: false, id: { in: [...distances.keys()] } }, page, limit, {
+      distances,
+      total,
+    });
   }
 
   async detail(id: string, viewerId?: string | null) {
@@ -168,8 +187,17 @@ export class CoffeeMeetupsService {
   }
 
   async adminList(dto: AdminCoffeeMeetupListDto) {
-    const page = pageValue(dto.page, 1); const limit = pageValue(dto.limit, 12, 100);
-    return this.page({ ...(dto.status ? { status: dto.status } : {}), ...(dto.hidden !== undefined ? { isHidden: dto.hidden } : {}), ...(dto.reported ? { reports: { some: { resolvedAt: null } } } : {}), ...searchWhere(dto.search, true) }, page, limit, undefined, true);
+    const page = pageValue(dto.page, 1);
+    const limit = pageValue(dto.limit, 12, 100);
+    const where = {
+      ...(dto.status ? { status: dto.status } : {}),
+      ...(dto.hidden !== undefined ? { isHidden: dto.hidden } : {}),
+      ...(dto.reported ? { reports: { some: { resolvedAt: null } } } : {}),
+      ...searchWhere(dto.search, true),
+    };
+    return this.prisma.$transaction((db) => this.page(db, where, page, limit, undefined, true), {
+      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+    });
   }
 
   async adminDetail(id: string) {
@@ -186,6 +214,7 @@ export class CoffeeMeetupsService {
   }
 
   private async page(
+    db: Prisma.TransactionClient,
     where: Prisma.CoffeeMeetupWhereInput,
     page: number,
     limit: number,
@@ -193,20 +222,33 @@ export class CoffeeMeetupsService {
     admin = false,
   ) {
     const [rows, total] = await Promise.all([
-      nearby?.distances.size === 0 ? [] : this.prisma.coffeeMeetup.findMany({
-        where,
-        ...(nearby ? {} : { skip: (page - 1) * limit, take: limit, orderBy: [{ startsAt: 'asc' }, { id: 'asc' }] }),
-        include: {
-          cafe: { select: cafeSelect },
-          organizer: { select: admin ? adminUserSelect : userSelect },
-          ...(admin ? { _count: { select: { reports: true } } } : {}),
-        },
-      }),
-      nearby?.total ?? this.prisma.coffeeMeetup.count({ where }),
+      nearby?.distances.size === 0
+        ? []
+        : db.coffeeMeetup.findMany({
+            where,
+            ...(nearby
+              ? {}
+              : {
+                  skip: (page - 1) * limit,
+                  take: limit,
+                  orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
+                }),
+            include: {
+              cafe: { select: cafeSelect },
+              organizer: { select: admin ? adminUserSelect : userSelect },
+              ...(admin ? { _count: { select: { reports: true } } } : {}),
+            },
+          }),
+      nearby?.total ?? db.coffeeMeetup.count({ where }),
     ]);
-    const requestCounts = rows.length ? await this.prisma.$queryRaw<{
-      meetupId: string; accepted: number; pending: number;
-    }[]>`
+    const requestCounts = rows.length
+      ? await db.$queryRaw<
+          {
+            meetupId: string;
+            accepted: number;
+            pending: number;
+          }[]
+        >`
       SELECT meetup_id AS "meetupId",
         (COUNT(*) FILTER (WHERE status = 'accepted'))::int AS accepted,
         (COUNT(*) FILTER (WHERE status = 'pending'))::int AS pending
@@ -214,7 +256,8 @@ export class CoffeeMeetupsService {
       WHERE meetup_id = ANY(${rows.map(({ id }) => id)}::uuid[])
         AND status IN ('accepted', 'pending')
       GROUP BY meetup_id
-    ` : [];
+    `
+      : [];
     const countsById = new Map(requestCounts.map((row) => [row.meetupId, row]));
     if (nearby) {
       const order = new Map(Array.from(nearby.distances.keys(), (id, index) => [id, index]));
@@ -229,7 +272,14 @@ export class CoffeeMeetupsService {
       };
       const result = admin ? serializeAdminMeetup(withCounts) : serializeMeetup(withCounts);
       const distanceKm = nearby?.distances.get(meetup.id);
-      return distanceKm == null || !result.cafe ? result : { ...result, distanceKm, distanceMode: 'straight' as const, cafe: { ...result.cafe, distanceKm, distanceMode: 'straight' as const } };
+      return distanceKm == null || !result.cafe
+        ? result
+        : {
+            ...result,
+            distanceKm,
+            distanceMode: 'straight' as const,
+            cafe: { ...result.cafe, distanceKm, distanceMode: 'straight' as const },
+          };
     });
     return { data, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }

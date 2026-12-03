@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
-import sharp = require('sharp');
+import sharp from 'sharp';
 import { DonationSettingsService } from '../src/donation-settings/donation-settings.service';
 import { UpdateDonationSettingsDto } from '../src/donation-settings/donation-settings.dto';
 import { AdminDonationSettingsController } from '../src/donation-settings/donation-settings.controller';
