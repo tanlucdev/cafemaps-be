@@ -52,8 +52,8 @@ export class CoffeeMeetupsService {
     const search = dto.search?.trim();
     const searchPattern = search && `%${search}%`;
     const purposeFilter = purposes.length
-      ? Prisma.sql`AND LOWER(m.purpose) IN (
-          ${Prisma.join(purposes.map((purpose) => Prisma.sql`LOWER(${purpose})`))}
+      ? Prisma.sql`AND LOWER(m.purpose COLLATE "und-x-icu") IN (
+          ${Prisma.join(purposes.map((purpose) => Prisma.sql`LOWER(${purpose}::text COLLATE "und-x-icu")`))}
         )`
       : Prisma.empty;
     const point = Prisma.sql`ST_SetSRID(ST_MakePoint(${dto.lng}, ${dto.lat}), 4326)::geography`;
