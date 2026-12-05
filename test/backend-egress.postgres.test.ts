@@ -100,7 +100,7 @@ test(
                 ...common,
                 districtEn: `District ${run}`,
                 chainId: chain.id,
-                vibesEn: [`\u00a0đẸp ${run}\ufeff`, ' QUIET '],
+                vibesEn: [' QUIET ', `\u00a0đẸp ${run}\ufeff`],
                 purposesEn: [' work '],
               };
             case 3:
@@ -212,8 +212,16 @@ test(
       );
       assert(!('menuImage' in similar.data[0].cafe));
       assert(!('menuImages' in similar.data[0].cafe));
-      assert.equal(similar.data[0].matchedVibe, `yên tĩnh ${run}`);
+      assert.equal(similar.data[0].cafe.name, `QA Café ${slug(2)}`);
+      assert.equal(similar.data[0].matchedVibe, 'quiet');
       assert.equal(similar.data[1].matchedVibe, `đẹp ${run}`);
+      const vietnameseSimilar = await checked(`/cafes/${slug(1)}/similar?locale=vi`);
+      assert.deepEqual(
+        vietnameseSimilar.data.map(({ cafe }: any) => cafe.id),
+        similar.data.map(({ cafe }: any) => cafe.id),
+      );
+      assert.equal(vietnameseSimilar.data[0].cafe.name, `QA Coffee ${slug(2)}`);
+      assert.equal(vietnameseSimilar.data[0].matchedVibe, `yên tĩnh ${run}`);
       assert.equal(
         (await checked(`/cafes/${slug(10)}/similar?locale=en`)).data[0].matchedVibe,
         'similar atmosphere',

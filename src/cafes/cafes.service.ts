@@ -226,10 +226,12 @@ export class CafesService {
       data: ranked.flatMap(({ id }) => {
         const cafe = cafesById.get(id);
         if (!cafe) return [];
-        const matchedVibe = normalizeSimilarTags([...cafe.vibes, ...cafe.vibesEn]).find((value) =>
+        const vibes =
+          locale === 'en' ? [...cafe.vibesEn, ...cafe.vibes] : [...cafe.vibes, ...cafe.vibesEn];
+        const matchedVibe = normalizeSimilarTags(vibes).find((value) =>
           sourceVibes.includes(value),
         );
-        return [{ cafe: this.serializeListCafe(cafe), matchedVibe: matchedVibe ?? fallback }];
+        return [{ cafe: this.serializeListCafe(cafe, locale), matchedVibe: matchedVibe ?? fallback }];
       }),
     };
   }
