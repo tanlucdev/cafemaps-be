@@ -94,3 +94,19 @@ export async function convertToBestWebp(
     await cleanup?.();
   }
 }
+
+/** Generate responsive derivatives without enlarging small originals. */
+export async function createWebpVariants(
+  webpBuffer: Buffer,
+  quality: number,
+): Promise<Record<160 | 480 | 960, Buffer>> {
+  const variants = {} as Record<160 | 480 | 960, Buffer>;
+  for (const width of [160, 480, 960] as const) {
+    variants[width] = await sharp(webpBuffer)
+      .rotate()
+      .resize({ width, fit: 'inside', withoutEnlargement: true })
+      .webp({ ...WEBP_OPTIONS, quality })
+      .toBuffer();
+  }
+  return variants;
+}

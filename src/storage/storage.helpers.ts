@@ -5,6 +5,18 @@ type UploadedFile = Express.Multer.File;
 
 export type ImageStorageProvider = 'supabase' | 'cloudinary' | 'r2';
 
+export function r2VariantKeys(key: string) {
+  return /\.webp$/i.test(key)
+    ? [160, 480, 960].map((width) => key.replace(/\.webp$/i, `.w${width}.webp`))
+    : [];
+}
+
+export function imageVariantUrl(url: string, width: 160 | 480 | 960) {
+  return /\.webp(?:[?#].*)?$/i.test(url)
+    ? url.replace(/\.webp(?=([?#]|$))/i, `.w${width}.webp`)
+    : url;
+}
+
 export function getImageStorageProvider(value?: string): ImageStorageProvider {
   if (value === 'cloudinary' || value === 'r2') return value;
   return 'supabase';

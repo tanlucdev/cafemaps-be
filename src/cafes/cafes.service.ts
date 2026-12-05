@@ -18,6 +18,14 @@ import {
 import { CafeVotesService } from './cafe-votes.service';
 
 const publicCafeWhere = { isPublished: true, isHidden: false };
+const detailMediaSelect = {
+  images: true,
+  imageOrientations: true,
+  imageSourceUsernames: true,
+  experienceUrls: true,
+  menuImage: true,
+  menuImages: true,
+} as const;
 
 @Injectable()
 export class CafesService {
@@ -35,8 +43,18 @@ export class CafesService {
   }
 
   async findAll(filter: CafeFilterDto, user?: { id: string }) {
-    const { locale, district, districts, search, priceRange, vibes, purposes, tags, hours, chainId } =
-      filter;
+    const {
+      locale,
+      district,
+      districts,
+      search,
+      priceRange,
+      vibes,
+      purposes,
+      tags,
+      hours,
+      chainId,
+    } = filter;
     const { page = 1, limit = 12, sort, openNow } = filter;
 
     if (!sort || sort === 'popular') return this.findAllPopular(filter, page, limit, user);
@@ -149,8 +167,20 @@ export class CafesService {
 
   async findSimilar(slug: string, locale?: string) {
     const source = await this.prisma.cafe.findFirst({
-      where: { isPublished: true, isHidden: false, ...(this.isUuid(slug) ? { id: slug } : { slug }) },
-      select: { id: true, vibes: true, vibesEn: true, purposes: true, purposesEn: true, priceMin: true, priceMax: true },
+      where: {
+        isPublished: true,
+        isHidden: false,
+        ...(this.isUuid(slug) ? { id: slug } : { slug }),
+      },
+      select: {
+        id: true,
+        vibes: true,
+        vibesEn: true,
+        purposes: true,
+        purposesEn: true,
+        priceMin: true,
+        priceMax: true,
+      },
     });
     if (!source) throw new NotFoundException(`Cafe not found with slug: ${slug}`);
 
@@ -196,10 +226,12 @@ export class CafesService {
       data: ranked.flatMap(({ id }) => {
         const cafe = cafesById.get(id);
         if (!cafe) return [];
-        const matchedVibe = normalizeSimilarTags([...cafe.vibes, ...cafe.vibesEn]).find((value) =>
+        const vibes =
+          locale === 'en' ? [...cafe.vibesEn, ...cafe.vibes] : [...cafe.vibes, ...cafe.vibesEn];
+        const matchedVibe = normalizeSimilarTags(vibes).find((value) =>
           sourceVibes.includes(value),
         );
-        return [{ cafe: this.serializeListCafe(cafe), matchedVibe: matchedVibe ?? fallback }];
+        return [{ cafe: this.serializeListCafe(cafe, locale), matchedVibe: matchedVibe ?? fallback }];
       }),
     };
   }
@@ -307,6 +339,43 @@ export class CafesService {
     return this.serializeCafeWithVotes(cafe, locale, db);
   }
 
+  async findDetailCore(slug: string, locale?: string) {
+    const fields = Object.fromEntries(
+      Object.values(Prisma.CafeScalarFieldEnum)
+        .filter((field) => !(field in detailMediaSelect))
+        .map((field) => [field, true]),
+    );
+    const cafe = await this.prisma.cafe.findFirst({
+      where: this.byPublicSlug(slug),
+      select: { ...fields, id: true, chain: cafeListSelect.chain, _count: cafeListSelect._count },
+    });
+    if (!cafe) throw new NotFoundException(`Cafe not found with slug: ${slug}`);
+    return this.serializeCafeWithVotes(cafe, locale);
+  }
+
+  async findDetailMedia(slug: string) {
+    const cafe = await this.prisma.cafe.findFirst({
+      where: this.byPublicSlug(slug),
+      select: detailMediaSelect,
+    });
+    if (!cafe) throw new NotFoundException(`Cafe not found with slug: ${slug}`);
+    return cafe;
+  }
+
+  async hasDetailOpen(identity: string, cafeId: string, limited: boolean) {
+    const month = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      year: 'numeric',
+      month: '2-digit',
+    }).format(new Date());
+    return Boolean(
+      await this.prisma.cafeDetailOpen.findFirst({
+        where: { identity, cafeId, month, ...(limited && { free: true }) },
+        select: { cafeId: true },
+      }),
+    );
+  }
+
   private async serializeCafeWithVotes(
     cafe: { id: string },
     locale?: string,
@@ -342,12 +411,19 @@ export class CafesService {
     ];
     if (filters.search?.trim()) {
       const search = `%${filters.search.trim()}%`;
-      conditions.push(Prisma.sql`(c.name ILIKE ${search} OR c.name_en ILIKE ${search} OR c.address ILIKE ${search} OR c.address_en ILIKE ${search})`);
+      conditions.push(
+        Prisma.sql`(c.name ILIKE ${search} OR c.name_en ILIKE ${search} OR c.address ILIKE ${search} OR c.address_en ILIKE ${search})`,
+      );
     }
-    for (const [column, values] of [['vibes', filters.vibes], ['purposes', filters.purposes] ] as const) {
+    for (const [column, values] of [
+      ['vibes', filters.vibes],
+      ['purposes', filters.purposes],
+    ] as const) {
       if (values?.length) {
         const array = Prisma.sql`ARRAY[${Prisma.join(values)}]::text[]`;
-        conditions.push(Prisma.sql`(c.${Prisma.raw(column)} && ${array} OR c.${Prisma.raw(`${column}_en`)} && ${array})`);
+        conditions.push(
+          Prisma.sql`(c.${Prisma.raw(column)} && ${array} OR c.${Prisma.raw(`${column}_en`)} && ${array})`,
+        );
       }
     }
 

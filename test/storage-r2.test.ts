@@ -46,6 +46,8 @@ test('R2 requires complete configuration and a valid public URL', () => {
 test('menu uploads WebP through S3 HTTP, preserves pages, and leaves DB untouched on failure', async () => {
   const requests: { method: string; path: string; contentType: string; body: Buffer }[] = [];
   let rejectUpload = false;
+  let rejectVariant = false;
+  let rejectDelete = false;
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(Buffer.from(chunk));
@@ -55,7 +57,11 @@ test('menu uploads WebP through S3 HTTP, preserves pages, and leaves DB untouche
       contentType: req.headers['content-type']!,
       body: Buffer.concat(chunks),
     });
-    if (rejectUpload) {
+    if (
+      rejectUpload ||
+      (rejectDelete && req.method === 'DELETE' && req.url!.includes('.w480.webp')) ||
+      (rejectVariant && req.method === 'PUT' && req.url!.includes('.w480.webp'))
+    ) {
       res.writeHead(403, { 'Content-Type': 'application/xml' });
       res.end('<Error><Code>AccessDenied</Code><Message>Access denied</Message></Error>');
     } else {
@@ -116,16 +122,35 @@ test('menu uploads WebP through S3 HTTP, preserves pages, and leaves DB untouche
     const key = r2ObjectKeyFromPublicUrl(result.url, config.R2_PUBLIC_URL);
     assert.equal(new URL(requests[0].path, 'http://localhost').pathname, `/images/${key}`);
     await images.deleteImage('https://elsewhere.test/image.webp');
-    assert.equal(requests.length, 1);
+    assert.equal(requests.length, 4);
+    for (const [index, width] of [160, 480, 960].entries()) {
+      assert.ok(requests[index + 1].path.includes(`.w${width}.webp`));
+      const metadata = await sharp(requests[index + 1].body).metadata();
+      assert.equal(metadata.width, 2);
+      assert.equal(metadata.height, 2);
+    }
     await images.deleteImage(result.url);
-    assert.equal(requests[1].method, 'DELETE');
-    assert.equal(requests[1].path, requests[0].path.replace(/\?.*$/, '') + '?x-id=DeleteObject');
+    assert.equal(requests.filter((request) => request.method === 'DELETE').length, 4);
+    assert.equal(requests[4].path, requests[0].path.replace(/\?.*$/, '') + '?x-id=DeleteObject');
+    rejectVariant = true;
+    const second = await service.uploadCafeMenuImage('cafe-1', file);
+    assert.ok(second.url.endsWith('.webp'));
+    assert.equal(updates, 2);
+    rejectVariant = false;
+    rejectDelete = true;
+    const before = requests.filter((request) => request.method === 'DELETE').length;
+    await assert.rejects(
+      () => images.deleteImage(second.url),
+      (error: any) => error.getStatus() === 502,
+    );
+    assert.equal(requests.filter((request) => request.method === 'DELETE').length - before, 4);
+    rejectDelete = false;
     rejectUpload = true;
     await assert.rejects(
       () => service.uploadCafeMenuImage('cafe-1', file),
       (error: any) => error.getStatus() === 502,
     );
-    assert.equal(updates, 1);
+    assert.equal(updates, 2);
   } finally {
     client.destroy();
     await new Promise<void>((resolve, reject) =>

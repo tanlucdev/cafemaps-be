@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { AddressInfo } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { PrismaClient } from '@prisma/client';
+import { CafesController } from '../src/cafes/cafes.controller';
 
 const apiUrl = process.env.CAFE_DETAIL_TEST_API_URL;
 const dbUrl = process.env.CAFE_DETAIL_TEST_DATABASE_URL;
@@ -49,6 +50,7 @@ test('monthly detail access through HTTP and PostgreSQL', { skip: !apiUrl || !db
   type Browser = ReturnType<typeof browser>;
   const openPath = (index: number) => `/cafes/${cafes[index].slug}/detail-access`;
   const readPath = (index: number) => `/cafes/${cafes[index].slug}/detail`;
+  const mediaPath = (index: number) => `${readPath(index)}/media`;
   const writePath = (index: number) => `/cafes/${cafes[index].slug}/detail-open`;
 
   async function checked(
@@ -122,12 +124,45 @@ test('monthly detail access through HTTP and PostgreSQL', { skip: !apiUrl || !db
     assert.equal(read.response.headers.get('cache-control'), 'private, no-store');
     assert.equal(read.payload.cafe.description, 'Private detail');
     assert.equal(read.payload.recordOpen, true);
+    const core = await checked(guest, 200, `${readPath(0)}?projection=core`);
+    assert.equal(core.payload.cafe.coverImage, 'https://example.test/cover.webp');
+    assert.equal(core.payload.cafe.description, 'Private detail');
+    for (const field of [
+      'images',
+      'imageOrientations',
+      'imageSourceUsernames',
+      'experienceUrls',
+      'menuImage',
+      'menuImages',
+    ])
+      assert.equal(field in core.payload.cafe, false);
+    await checked(guest, 401, mediaPath(0));
+    await checked(guest, 200, writePath(0), 'POST');
+    const media = await checked(guest, 200, mediaPath(0));
+    assert.equal(media.response.headers.get('cache-control'), 'private, no-store');
+    assert.deepEqual(media.payload.media.images, ['https://example.test/album.webp']);
+    assert.deepEqual(media.payload.media.menuImages, ['https://example.test/menu.webp']);
+    await prisma.cafeDetailOpen.deleteMany({
+      where: { cafeId: cafes[0].id, identity: browsers.at(-1) },
+    });
     assert.equal(await prisma.cafeDetailOpen.count({ where: { identity: browsers.at(-1) } }), 0);
     const copiedGrant = guest.cookie.replace(/cafe-detail-guest=[^;]+; /, '');
-    assert.equal((await fetch(apiUrl + readPath(0), { headers: { Cookie: copiedGrant } })).status, 428);
-    const badSignature = guest.cookie.replace(/(cafe-detail-read=[^.]+\.)(.)/, (_match, prefix, first) =>
-      prefix + (first === 'a' ? 'b' : 'a'));
-    assert.equal((await fetch(apiUrl + readPath(0), { headers: { Cookie: badSignature } })).status, 428);
+    assert.equal(
+      (await fetch(apiUrl + readPath(0), { headers: { Cookie: copiedGrant } })).status,
+      428,
+    );
+    assert.equal(
+      (await fetch(apiUrl + mediaPath(0), { headers: { Cookie: copiedGrant } })).status,
+      428,
+    );
+    const badSignature = guest.cookie.replace(
+      /(cafe-detail-read=[^.]+\.)(.)/,
+      (_match, prefix, first) => prefix + (first === 'a' ? 'b' : 'a'),
+    );
+    assert.equal(
+      (await fetch(apiUrl + readPath(0), { headers: { Cookie: badSignature } })).status,
+      428,
+    );
 
     // Put two test cafés at the same point. Only the visible one should be returned and counted.
     await prisma.$executeRaw`
@@ -137,9 +172,14 @@ test('monthly detail access through HTTP and PostgreSQL', { skip: !apiUrl || !db
       WHERE id IN (${cafes[0].id}::uuid, ${cafes[1].id}::uuid)
     `;
     const { payload: nearby } = await checked(
-      guest, 200, `/cafes/nearby/discovery?lat=10.77&lng=106.7&search=${prefix}`,
+      guest,
+      200,
+      `/cafes/nearby/discovery?lat=10.77&lng=106.7&search=${prefix}`,
     );
-    assert.deepEqual(nearby.data.map(({ id }: { id: string }) => id), [cafes[0].id]);
+    assert.deepEqual(
+      nearby.data.map(({ id }: { id: string }) => id),
+      [cafes[0].id],
+    );
     assert.equal(nearby.meta.total, 1);
     await prisma.cafe.update({ where: { id: cafes[1].id }, data: { isHidden: false } });
 
@@ -192,6 +232,9 @@ test('monthly detail access through HTTP and PostgreSQL', { skip: !apiUrl || !db
     assert.ok(profile.detailPassExpiresAt);
     const pass = await checked(guest, 200, readPath(10));
     assert.equal(pass.payload.recordOpen, false);
+    assert.deepEqual((await checked(guest, 200, mediaPath(10))).payload.media.images, [
+      'https://example.test/album.webp',
+    ]);
     const passCookie = guest.cookie;
     await checked(guest, 201, '/auth/login', 'POST', { email: account.email, password });
     await checked(guest, 428, readPath(10));
@@ -243,8 +286,13 @@ test('monthly detail access through HTTP and PostgreSQL', { skip: !apiUrl || !db
     assert.equal((await quota(tab)).remaining, 1);
     await checked(tab, 200, readPath(9));
     await checked(tab, 200, readPath(10));
-    const competing = await Promise.all([9, 10].map((i) => checked(tab, 200, writePath(i), 'POST')));
-    assert.deepEqual(competing.map(({ payload }) => payload.status).sort(), ['granted', 'quota-exhausted']);
+    const competing = await Promise.all(
+      [9, 10].map((i) => checked(tab, 200, writePath(i), 'POST')),
+    );
+    assert.deepEqual(competing.map(({ payload }) => payload.status).sort(), [
+      'granted',
+      'quota-exhausted',
+    ]);
     const winning = competing.findIndex(({ payload }) => payload.status === 'granted') + 9;
     const retry = await checked(tab, 200, writePath(winning), 'POST');
     assert.equal(retry.payload.status, 'granted');
@@ -290,7 +338,10 @@ test('monthly detail access through HTTP and PostgreSQL', { skip: !apiUrl || !db
       assert.equal((await quota(observer)).status, 'measure');
       for (let i = 0; i < 12; i++) {
         await checked(observer, 200, readPath(i));
-        assert.equal((await checked(observer, 200, writePath(i), 'POST')).payload.status, 'granted');
+        assert.equal(
+          (await checked(observer, 200, writePath(i), 'POST')).payload.status,
+          'granted',
+        );
       }
       await checked(observer, 200, writePath(11), 'POST');
       assert.equal((await free(measured.id)).length, 10);
@@ -310,4 +361,35 @@ test('monthly detail access through HTTP and PostgreSQL', { skip: !apiUrl || !db
     await prisma.cafe.deleteMany({ where: { id: { in: cafes.map(({ id }) => id) } } });
     await prisma.$disconnect();
   }
+});
+
+test('detail media requires a subject-bound open or unlimited grant', async () => {
+  let grant: any = { status: 'limited', expires: Date.now() + 10000 };
+  let opened = false;
+  const access = { readGrant: () => grant, readBrowser: () => 'guest:browser' };
+  const cafes = {
+    findPublicCafeId: async () => 'cafe-id',
+    hasDetailOpen: async (identity: string, id: string, limited: boolean) => {
+      assert.equal(identity, 'guest:browser');
+      assert.equal(id, 'cafe-id');
+      assert.equal(limited, true);
+      return opened;
+    },
+    findDetailMedia: async () => ({ images: ['gallery'], menuImages: ['menu'] }),
+  };
+  const controller = new CafesController(access as any, cafes as any, null, null, null);
+  const request = { headers: { cookie: '' } } as any;
+  await assert.rejects(
+    () => controller.readDetailMedia('slug', request),
+    (error: any) => error.getStatus() === 401,
+  );
+  opened = true;
+  assert.deepEqual(await controller.readDetailMedia('slug', request), {
+    media: { images: ['gallery'], menuImages: ['menu'] },
+  });
+  grant = { status: 'unlimited' };
+  opened = false;
+  assert.deepEqual(await controller.readDetailMedia('slug', request), {
+    media: { images: ['gallery'], menuImages: ['menu'] },
+  });
 });

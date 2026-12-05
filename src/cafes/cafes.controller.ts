@@ -119,7 +119,11 @@ export class CafesController {
       +radius,
       distanceMode === 'route' ? 'route' : 'straight',
       locale,
-      { search, vibes: vibes?.split(',').filter(Boolean), purposes: purposes?.split(',').filter(Boolean) },
+      {
+        search,
+        vibes: vibes?.split(',').filter(Boolean),
+        purposes: purposes?.split(',').filter(Boolean),
+      },
     );
   }
 
@@ -231,6 +235,7 @@ export class CafesController {
     @Query('locale') locale: string | undefined,
     @Req() req: Request,
     @CurrentUser() user?: { id: string },
+    @Query('projection') projection?: string,
   ) {
     const grant = this.detailAccess.readGrant(req, user);
     if (grant.status === 'login-required') throw new UnauthorizedException('DETAIL_LOGIN_REQUIRED');
@@ -243,10 +248,38 @@ export class CafesController {
       slug = cafeId;
     }
     return {
-      cafe: await this.cafesService.findBySlug(slug, locale),
+      cafe:
+        projection === 'core'
+          ? await this.cafesService.findDetailCore(slug, locale)
+          : await this.cafesService.findBySlug(slug, locale),
       recordOpen: grant.status !== 'unlimited' && !grant.openedOnly,
       expiresAt: new Date(grant.expires),
     };
+  }
+
+  @Get(':slug/detail/media')
+  @UseGuards(OptionalJwtAuthGuard)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Read media for an opened cafe detail' })
+  async readDetailMedia(
+    @Param('slug') slug: string,
+    @Req() req: Request,
+    @CurrentUser() user?: { id: string },
+  ) {
+    const grant = this.detailAccess.readGrant(req, user);
+    if (grant.status === 'login-required') throw new UnauthorizedException('DETAIL_LOGIN_REQUIRED');
+    const cafeId = await this.cafesService.findPublicCafeId(slug);
+    const identity = user ? `user:${user.id}` : this.detailAccess.readBrowser(req.headers.cookie);
+    if (
+      grant.status !== 'unlimited' &&
+      ((grant.openedOnly && !grant.openedOnly.includes(cafeId)) ||
+        !identity ||
+        !(await this.cafesService.hasDetailOpen(identity, cafeId, grant.status === 'limited')))
+    ) {
+      if (!user) throw new UnauthorizedException('DETAIL_GUEST_QUOTA_EXHAUSTED');
+      throw new ForbiddenException('DETAIL_QUOTA_EXHAUSTED');
+    }
+    return { media: await this.cafesService.findDetailMedia(cafeId) };
   }
 
   @Post(':slug/detail-open')
@@ -270,7 +303,8 @@ export class CafesController {
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({
     summary: 'Open cafe detail and record one distinct monthly access',
-    description: 'Includes imageSourceUsernames for gallery credits and experienceUrls for original posts.',
+    description:
+      'Includes imageSourceUsernames for gallery credits and experienceUrls for original posts.',
   })
   async openDetail(
     @Param('slug') slug: string,
@@ -285,8 +319,10 @@ export class CafesController {
       this.cafesService.findBySlug(cafeId, locale, tx),
     );
 
-    if (result.status === 'login-required') throw new UnauthorizedException('DETAIL_LOGIN_REQUIRED');
-    if (result.status === 'guest-quota-exhausted') throw new UnauthorizedException('DETAIL_GUEST_QUOTA_EXHAUSTED');
+    if (result.status === 'login-required')
+      throw new UnauthorizedException('DETAIL_LOGIN_REQUIRED');
+    if (result.status === 'guest-quota-exhausted')
+      throw new UnauthorizedException('DETAIL_GUEST_QUOTA_EXHAUSTED');
     if (result.status === 'quota-exhausted') throw new ForbiddenException('DETAIL_QUOTA_EXHAUSTED');
     return result.cafe;
   }
