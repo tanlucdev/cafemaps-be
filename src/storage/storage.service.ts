@@ -15,11 +15,12 @@ import {
   isSupportedSupabaseSecret,
   r2ObjectKeyFromPublicUrl,
   r2PublicUrlForKey,
+  r2VariantKeys,
   readNumberConfig,
   safePublicIdBaseName,
   type ImageStorageProvider,
 } from './storage.helpers';
-import { convertToBestWebp } from './storage-images';
+import { convertToBestWebp, createWebpVariants } from './storage-images';
 import { uploadRemoteImage } from './storage-remote';
 import {
   deleteCloudinaryImage,
@@ -35,6 +36,7 @@ export {
   isSupabasePublicStorageUrl,
   r2ObjectKeyFromPublicUrl,
   signCloudinaryParams,
+  imageVariantUrl,
 } from './storage.helpers';
 type UploadedFile = Express.Multer.File;
 const DEFAULT_TARGET_KB = 2048;
@@ -219,6 +221,26 @@ export class StorageService {
         throw new GatewayTimeoutException('Image storage upload timed out');
       throw new BadGatewayException('Image storage upload failed');
     }
+    try {
+      const variants = await createWebpVariants(webpBuffer, this.qualitySteps[0]);
+      const results = await Promise.allSettled(
+        r2VariantKeys(key).map((variantKey, index) =>
+          this.r2Client.send(
+            new PutObjectCommand({
+              Bucket: this.r2Bucket,
+              Key: variantKey,
+              Body: variants[[160, 480, 960][index]],
+              ContentType: 'image/webp',
+            }),
+            { abortSignal: AbortSignal.timeout(30_000) },
+          ),
+        ),
+      );
+      if (results.some((result) => result.status === 'rejected'))
+        throw new Error('Variant upload failed');
+    } catch (error) {
+      console.error(JSON.stringify({ type: 'r2.variants.failed', key, error: String(error) }));
+    }
     return r2PublicUrlForKey(this.r2PublicUrl, key);
   }
 
@@ -233,9 +255,15 @@ export class StorageService {
       const key = r2ObjectKeyFromPublicUrl(imageUrl, this.r2PublicUrl);
       if (!key) return;
       try {
-        await this.r2Client.send(new DeleteObjectCommand({ Bucket: this.r2Bucket, Key: key }), {
-          abortSignal: AbortSignal.timeout(30_000),
-        });
+        const results = await Promise.allSettled(
+          [key, ...r2VariantKeys(key)].map((objectKey) =>
+            this.r2Client.send(new DeleteObjectCommand({ Bucket: this.r2Bucket, Key: objectKey }), {
+              abortSignal: AbortSignal.timeout(30_000),
+            }),
+          ),
+        );
+        if (results.some((result) => result.status === 'rejected'))
+          throw new Error('Delete failed');
       } catch {
         throw new BadGatewayException('Image storage is unavailable');
       }
