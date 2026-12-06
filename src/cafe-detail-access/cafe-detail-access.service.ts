@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
-import { HttpException, Injectable } from '@nestjs/common';
+import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { Request, Response } from 'express';
@@ -28,6 +28,8 @@ const vietnamMonth = new Intl.DateTimeFormat('sv-SE', {
 
 @Injectable()
 export class CafeDetailAccessService {
+  private readonly logger = new Logger(CafeDetailAccessService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
@@ -178,14 +180,19 @@ export class CafeDetailAccessService {
   async mergeOnLogin(browser: string | null, userId: string) {
     if (!browser) return;
     const account = `user:${userId}`;
-    await this.prisma.$transaction(
-      async (tx) => {
-        const { month } = await this.lock(tx, browser, account);
-        await this.merge(tx, browser, account, month);
-        await tx.cafeDetailBrowserMonth.upsert({ where: { browser_month: { browser, month } }, create: { browser, month }, update: {} });
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
-    );
+    try {
+      await this.prisma.$transaction(
+        async (tx) => {
+          const { month } = await this.lock(tx, browser, account);
+          await this.merge(tx, browser, account, month);
+          await tx.cafeDetailBrowserMonth.upsert({ where: { browser_month: { browser, month } }, create: { browser, month }, update: {} });
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+      );
+    } catch (error) {
+      // ponytail: open() retries the merge when the browser month has no record.
+      this.logger.error(`Failed to merge detail access on login for ${userId}`, error);
+    }
   }
 
   async open<T>(

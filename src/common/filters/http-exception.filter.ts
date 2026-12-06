@@ -29,7 +29,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         message = (res as any).message ?? exception.message;
       }
     } else if (exception instanceof Prisma.PrismaClientKnownRequestError) {
-      this.logger.error(`Prisma error ${exception.code} on ${request.url}`, exception.message);
+      this.logger.error(`Prisma error ${exception.code} on ${request.path}`, exception.message);
       if (exception.code === 'P2002') {
         status = HttpStatus.CONFLICT;
         message = 'Data already exists';
@@ -38,15 +38,17 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         message = 'Data not found';
       }
     } else if (exception instanceof Prisma.PrismaClientInitializationError) {
-      this.logger.error(`Prisma init error on ${request.url}`, (exception as Error).message);
+      this.logger.error(`Prisma init error on ${request.path}`, (exception as Error).message);
     } else {
-      this.logger.error(`Unhandled exception on ${request.url}`, exception);
+      this.logger.error(`Unhandled exception on ${request.path}`, exception);
     }
 
     response.status(status).json({
       statusCode: status,
       timestamp: new Date().toISOString(),
-      path: request.url,
+      // OAuth callback URLs contain a one-time authorization code. Keep query
+      // parameters out of client responses and logs to prevent code disclosure.
+      path: request.path,
       message,
     });
   }

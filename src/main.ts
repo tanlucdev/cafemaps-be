@@ -55,7 +55,7 @@ const requestTiming = (req: Request, res: Response, next: NextFunction) => {
         type: 'request',
         requestId,
         method: req.method,
-        path: req.originalUrl || req.url,
+        path: req.path,
         status: res.statusCode,
         ms: Math.round(ms),
       }),
