@@ -1,6 +1,27 @@
 # Cafe Maps Backend
 
-NestJS REST API for Cafe Maps, a Ho Chi Minh City cafe discovery service.
+NestJS API powering Cafe Maps, a cafe discovery service for Ho Chi Minh City. It combines PostGIS search, authenticated social features, image uploads, and optional paid access to cafe details.
+
+[![Node.js 22–24](https://img.shields.io/badge/Node.js-22%E2%80%9324-339933?logo=node.js&logoColor=white)](https://nodejs.org/en/about/previous-releases)
+[![NestJS 11](https://img.shields.io/badge/NestJS-11-ea2845?logo=nestjs&logoColor=white)](https://docs.nestjs.com/)
+[![PostgreSQL + PostGIS](https://img.shields.io/badge/PostgreSQL%20%2B%20PostGIS-3.6.x-4169e1?logo=postgresql&logoColor=white)](https://postgis.net/documentation/)
+[![OpenAPI](https://img.shields.io/badge/API-OpenAPI%20%2F%20Swagger-85ea2d?logo=swagger&logoColor=111111)](https://swagger.io/specification/)
+
+## Explore
+
+- [API areas](#api-areas) — available resources and admin capabilities
+- [Local setup](#local-setup) — run the API with a local PostGIS database
+- [Environment](#environment) — configuration and secret handling
+- [Production deployment](#production-deployment) — Docker and Render sequence
+
+## What is included
+
+- **Discovery:** cafe listing, filters, districts, nearby search, quiz matching, chains, blogs, views, and votes.
+- **Community:** saved cafes, collections, recently viewed and visited activity, reviews, feedback, and coffee meetups.
+- **Accounts:** cookie or bearer JWT authentication, password reset email, Google OAuth, and role-protected admin routes.
+- **Media:** image and menu uploads through R2, Cloudinary, or Supabase storage adapters.
+- **Commerce:** optional PayOS cafe-detail access with measured or enforced access modes.
+- **Operations:** Prisma migrations and seed data, health endpoints, generated Swagger docs, Docker, and Render deployment.
 
 ## Stack
 
