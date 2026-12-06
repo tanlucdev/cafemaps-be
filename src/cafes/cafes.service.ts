@@ -1,8 +1,9 @@
 import { createHash } from 'crypto';
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CafeFilterDto } from './dto/cafe-filter.dto';
+import { provinceCodes } from './geography';
 import { RouteDistanceService } from './route-distance.service';
 import { serializeLocalizedCafe } from './cafe.mapper';
 import {
@@ -91,8 +92,14 @@ export class CafesService {
     }
     if (hours) and.push(hoursWhere(hours, this.prisma.cafe.fields.closingTime));
 
-    const where: any = {
+    const regions = selectedProvinces(filter);
+    const { districtSlug, wardSlug, streetSlug } = filter;
+    const where: Prisma.CafeWhereInput = {
       isPublished: true,
+      ...(regions.length && { provinceCode: { in: regions } }),
+      ...(districtSlug && { districtSlug }),
+      ...(wardSlug && { wardSlug }),
+      ...(streetSlug && { streetSlug }),
       isHidden: false,
       ...(chainId && { chainId }),
       ...(priceRange && priceRangeToFilter(priceRange)),
@@ -714,7 +721,24 @@ function discoveryWhere(filter: CafeFilterDto) {
   return Prisma.join(parts, ' AND ');
 }
 
+function selectedProvinces(filter: CafeFilterDto): string[] {
+  const { provinceCode, provinceScopes, districtSlug, wardSlug, streetSlug } = filter;
+  if (provinceCode && provinceScopes) throw new BadRequestException('Use provinceCode or provinceScopes.');
+  const codes = provinceScopes?.split(',') ?? (provinceCode ? [provinceCode] : []);
+  if (codes.some((code) => !provinceCodes.has(code))) throw new BadRequestException('Unknown province code.');
+  if (!codes.length && (districtSlug || wardSlug || streetSlug)) {
+    throw new BadRequestException('A province is required for district, ward or street filters.');
+  }
+  return codes;
+}
+
 function addCafeListFilters(parts: Prisma.Sql[], filter: CafeFilterDto) {
+  const codes = selectedProvinces(filter);
+  const { districtSlug, wardSlug, streetSlug } = filter;
+  if (codes.length) parts.push(Prisma.sql`c.province_code IN (${Prisma.join(codes)})`);
+  if (districtSlug) parts.push(Prisma.sql`c.district_slug = ${districtSlug}`);
+  if (wardSlug) parts.push(Prisma.sql`c.ward_slug = ${wardSlug}`);
+  if (streetSlug) parts.push(Prisma.sql`c.street_slug = ${streetSlug}`);
   const districts = filter.districts?.length
     ? filter.districts
     : filter.district
@@ -837,6 +861,8 @@ function discoveryPageQuery(
   return Prisma.sql`
     SELECT
       c.id, c.name, c.name_en AS "nameEn", c.slug, c.address, c.address_en AS "addressEn",
+      c.province_code AS "provinceCode", c.district_slug AS "districtSlug",
+      c.ward_slug AS "wardSlug", c.street_slug AS "streetSlug",
       c.district, c.district_en AS "districtEn", c.opening_time AS "openingTime", c.closing_time AS "closingTime",
       c.price_min AS "priceMin", c.price_max AS "priceMax", c.one_liner AS "oneLiner", c.one_liner_en AS "oneLinerEn",
       c.parking_location AS "parkingLocation", c.parking_location_en AS "parkingLocationEn",

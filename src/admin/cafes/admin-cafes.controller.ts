@@ -16,11 +16,12 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiExtraModels, ApiOkResponse, ApiOperation, ApiTags, getSchemaPath } from '@nestjs/swagger';
 import type {} from 'multer';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
+import { CafeGeographyDto } from '../../cafes/geography';
 import { AdminCafesService } from './admin-cafes.service';
 import { AdminCafeFilterDto } from './dto/admin-cafe-filter.dto';
 import { CreateCafeDto } from './dto/create-cafe.dto';
@@ -64,6 +65,7 @@ export class ImageUploadFileValidator extends FileValidator<Record<string, never
 }
 
 @ApiTags('Admin Cafes')
+@ApiExtraModels(CafeGeographyDto)
 @Controller('admin/cafes')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('ADMIN')
@@ -79,6 +81,19 @@ export class AdminCafesController {
 
   @Get(':id')
   @ApiOperation({ summary: 'Get single cafe detail' })
+  @ApiOkResponse({
+    description: 'Cafe detail, including all four geographic fields. Unset geographic fields are null.',
+    schema: {
+      allOf: [
+        { $ref: getSchemaPath(CafeGeographyDto) },
+        {
+          type: 'object',
+          required: ['id', 'isPublished', 'provinceCode', 'districtSlug', 'wardSlug', 'streetSlug'],
+          properties: { id: { type: 'string', format: 'uuid' }, isPublished: { type: 'boolean' } },
+        },
+      ],
+    },
+  })
   getCafe(@Param('id') id: string) {
     return this.adminCafesService.getCafe(id);
   }

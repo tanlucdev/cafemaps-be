@@ -8,11 +8,18 @@ import {
   IsIn,
   IsBoolean,
   IsNumber,
+  Matches,
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
+import { CafeGeographyDto } from '../geography';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
-export class CafeFilterDto {
+export class CafeFilterDto extends CafeGeographyDto {
+  @ApiPropertyOptional({ example: '01,48,79' })
+  @IsOptional()
+  @Matches(/^\d{2}(?:,\d{2}){0,33}$/)
+  provinceScopes?: string;
+
   @ApiPropertyOptional({ enum: ['vi', 'en'], default: 'vi' })
   @IsOptional()
   @IsIn(['vi', 'en'])
