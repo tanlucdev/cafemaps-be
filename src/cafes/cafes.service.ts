@@ -42,6 +42,23 @@ export class CafesService {
     });
   }
 
+  async getPublicHome(locale?: string) {
+    const result = await this.findAll({ locale: locale === 'en' ? 'en' : 'vi', page: 1, limit: 9, sort: 'popular' });
+    return {
+      ...result,
+      data: result.data.map((cafe) => {
+        const { id, name, slug, address, district, openingTime, closingTime, priceMin, priceMax,
+          oneLiner, parkingLocation, vibes, purposes, amenities, tags, rating, isFeatured,
+          featuredOrder, viewCount, coverImage, coverImageCrop, chain, createdAt, updatedAt,
+          savedCount, voteCount, weeklyVoteCount } = cafe;
+        return { id, name, slug, address, district, openingTime, closingTime, priceMin, priceMax,
+          oneLiner, parkingLocation, vibes, purposes, amenities, tags, rating, isFeatured,
+          featuredOrder, viewCount, coverImage, coverImageCrop, chain: chain && { id: chain.id, name: chain.name, slug: chain.slug },
+          createdAt, updatedAt, savedCount, voteCount, weeklyVoteCount };
+      }),
+    };
+  }
+
   async findAll(filter: CafeFilterDto, user?: { id: string }) {
     const {
       locale,

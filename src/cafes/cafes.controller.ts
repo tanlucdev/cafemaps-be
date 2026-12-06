@@ -46,6 +46,14 @@ export class CafesController {
     return this.cafesService.findAll(filter, user);
   }
 
+  @Get('home')
+  @Header('Cache-Control', 'public, max-age=0, s-maxage=0, must-revalidate')
+  @Header('Vary', 'Accept-Encoding')
+  @ApiOperation({ summary: 'Anonymous public first Home page, limited to nine cafes' })
+  getPublicHome(@Query('locale') locale?: string) {
+    return this.cafesService.getPublicHome(locale);
+  }
+
   @Get('detail-quota')
   @UseGuards(OptionalJwtAuthGuard)
   @Header('Cache-Control', 'private, no-store')
