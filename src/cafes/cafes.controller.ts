@@ -21,6 +21,7 @@ import { CafeDetailAccessService } from '../cafe-detail-access/cafe-detail-acces
 import { parseCookies } from '../auth/services/auth-cookie.service';
 import { CafesService } from './cafes.service';
 import { CafeFilterDto } from './dto/cafe-filter.dto';
+import { provinceCatalog } from './geography';
 import { CafeVotesService } from './cafe-votes.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard';
@@ -44,6 +45,12 @@ export class CafesController {
   @ApiOperation({ summary: 'List cafes with filters and pagination' })
   findAll(@Query() filter: CafeFilterDto, @CurrentUser() user?: { id: string }) {
     return this.cafesService.findAll(filter, user);
+  }
+
+  @Get('provinces')
+  @Header('Cache-Control', 'public, max-age=300')
+  getProvinceCatalog() {
+    return provinceCatalog;
   }
 
   @Get('detail-quota')

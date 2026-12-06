@@ -15,6 +15,7 @@ import {
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
+import { CafeGeographyDto } from '../../../cafes/geography';
 
 function parseOptionalBoolean({ obj, key, value }: any) {
   const raw = obj?.[key] ?? value;
@@ -46,7 +47,7 @@ class CafeImageCropDto {
   y: number;
 }
 
-export class CreateCafeDto {
+export class CreateCafeDto extends CafeGeographyDto {
   @ApiPropertyOptional({ enum: ['community', 'owner'] })
   @IsOptional()
   @IsIn(['community', 'owner'])
