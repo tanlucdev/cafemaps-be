@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
-import { HttpException, Injectable } from '@nestjs/common';
+import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { Request, Response } from 'express';
@@ -28,6 +28,8 @@ const vietnamMonth = new Intl.DateTimeFormat('sv-SE', {
 
 @Injectable()
 export class CafeDetailAccessService {
+  private readonly logger = new Logger(CafeDetailAccessService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
@@ -178,14 +180,19 @@ export class CafeDetailAccessService {
   async mergeOnLogin(browser: string | null, userId: string) {
     if (!browser) return;
     const account = `user:${userId}`;
-    await this.prisma.$transaction(
-      async (tx) => {
-        const { month } = await this.lock(tx, browser, account);
-        await this.merge(tx, browser, account, month);
-        await tx.cafeDetailBrowserMonth.upsert({ where: { browser_month: { browser, month } }, create: { browser, month }, update: {} });
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
-    );
+    try {
+      await this.prisma.$transaction(
+        async (tx) => {
+          const { month } = await this.lock(tx, browser, account);
+          await this.merge(tx, browser, account, month);
+          await tx.cafeDetailBrowserMonth.upsert({ where: { browser_month: { browser, month } }, create: { browser, month }, update: {} });
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+      );
+    } catch (error) {
+      // ponytail: open() retries the merge when the browser month has no record.
+      this.logger.error(`Failed to merge detail access on login for ${userId}`, error);
+    }
   }
 
   async open<T>(
@@ -269,29 +276,30 @@ export class CafeDetailAccessService {
     account: string,
     month: string,
   ) {
-    const kept = await tx.cafeDetailOpen.findMany({
-      where: { identity: account, month, free: true },
-      select: { cafeId: true },
-    });
-    if (kept.length >= FREE_LIMIT) return;
-    const oldest = await tx.cafeDetailOpen.findMany({
-      where: {
-        identity: browser,
-        month,
-        free: true,
-        cafeId: { notIn: kept.map(({ cafeId }) => cafeId) },
-      },
-      orderBy: [{ openedAt: 'asc' }, { cafeId: 'asc' }],
-      take: FREE_LIMIT - kept.length,
-      select: { cafeId: true, openedAt: true },
-    });
-    for (const { cafeId, openedAt } of oldest) {
-      const key = { identity: account, month, cafeId };
-      await tx.cafeDetailOpen.upsert({
-        where: { identity_month_cafeId: key },
-        create: { ...key, openedAt, free: true },
-        update: { openedAt, free: true },
-      });
-    }
+    await tx.$executeRaw`
+      WITH kept AS (
+        SELECT cafe_id
+        FROM cafe_detail_opens
+        WHERE identity = ${account} AND month = ${month} AND free = true
+      ), candidates AS (
+        SELECT guest.cafe_id, guest.opened_at
+        FROM cafe_detail_opens AS guest
+        WHERE guest.identity = ${browser}
+          AND guest.month = ${month}
+          AND guest.free = true
+          AND NOT EXISTS (
+            SELECT 1
+            FROM kept
+            WHERE kept.cafe_id = guest.cafe_id
+          )
+        ORDER BY guest.opened_at ASC, guest.cafe_id ASC
+        LIMIT (SELECT GREATEST(${FREE_LIMIT} - COUNT(*), 0) FROM kept)
+      )
+      INSERT INTO cafe_detail_opens (identity, month, cafe_id, opened_at, free)
+      SELECT ${account}, ${month}, cafe_id, opened_at, true
+      FROM candidates
+      ON CONFLICT (identity, month, cafe_id)
+      DO UPDATE SET opened_at = EXCLUDED.opened_at, free = true
+    `;
   }
 }

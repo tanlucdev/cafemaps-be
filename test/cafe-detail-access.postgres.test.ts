@@ -205,6 +205,12 @@ test('monthly detail access through HTTP and PostgreSQL', { skip: !apiUrl || !db
     for (let i = 0; i < 8; i++) await open(accountBrowser, i);
 
     const guestCookie = guest.guestId();
+    const guestOpen = await prisma.cafeDetailOpen.findFirstOrThrow({
+      where: { identity: `guest:${guestCookie!.split('.')[0]}`, cafeId: cafes[8].id },
+    });
+    await prisma.cafeDetailOpen.create({
+      data: { ...guestOpen, identity: `user:${account.id}`, free: false },
+    });
     await checked(guest, 201, '/auth/login', 'POST', { email: account.email, password });
     assert.equal(guest.guestId(), guestCookie);
     await checked(guest, 428, readPath(8));
