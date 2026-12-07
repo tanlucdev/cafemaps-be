@@ -32,6 +32,20 @@ function createService(overrides: any = {}) {
   };
 }
 
+test('public Home fixes scope and strips fields outside the public contract', async () => {
+  const { service } = createService();
+  let received: unknown;
+  service.findAll = (async (filter: unknown, user: unknown) => {
+    received = { filter, user };
+    return { data: [{ id: 'one', secret: 'private', chain: { id: 'chain', name: 'Chain', slug: 'chain', secret: 'private' } }], meta: { total: 20, page: 1, limit: 9, totalPages: 3, discovery: { displayTotal: 20, totalPages: 3, teaserSlots: 0, previewTotal: 15 } } };
+  }) as any;
+  const result = await service.getPublicHome('en');
+  assert.deepEqual(received, { filter: { locale: 'en', page: 1, limit: 9, sort: 'popular' }, user: undefined });
+  assert.equal('secret' in result.data[0], false);
+  assert.deepEqual(result.data[0].chain, { id: 'chain', name: 'Chain', slug: 'chain' });
+  assert.deepEqual(result.meta, { total: 20, page: 1, limit: 9, totalPages: 3, discovery: { displayTotal: 20, totalPages: 3, teaserSlots: 0, previewTotal: 15 } });
+});
+
 test('public cafe detail includes the original post URLs', async () => {
   const experienceUrls = ['https://www.instagram.com/p/source/'];
   const { service } = createService({
