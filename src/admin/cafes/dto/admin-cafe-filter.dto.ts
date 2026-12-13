@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
+import { IsBoolean, IsInt, IsOptional, IsString, IsIn, Max, Min } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
 export class AdminCafeFilterDto {
@@ -10,13 +10,15 @@ export class AdminCafeFilterDto {
 
   @ApiPropertyOptional()
   @IsOptional()
-  @Transform(({ value }) => value === 'true' || value === true)
+  @Type(() => String)
+  @Transform(({ value }) => value === 'true' ? true : value === 'false' ? false : value)
   @IsBoolean()
   is_published?: boolean;
 
   @ApiPropertyOptional()
   @IsOptional()
-  @Transform(({ value }) => value === 'true' || value === true)
+  @Type(() => String)
+  @Transform(({ value }) => value === 'true' ? true : value === 'false' ? false : value)
   @IsBoolean()
   is_featured?: boolean;
 
@@ -24,6 +26,35 @@ export class AdminCafeFilterDto {
   @IsOptional()
   @IsString()
   search?: string;
+
+  @ApiPropertyOptional({ description: 'Comma-separated districts' })
+  @IsOptional()
+  @IsString()
+  districts?: string;
+
+  @ApiPropertyOptional({ description: 'Comma-separated vibes; matches any' })
+  @IsOptional()
+  @IsString()
+  vibes?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  priceMin?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  priceMax?: number;
+
+  @ApiPropertyOptional({ enum: ['newest', 'oldest', 'alpha', 'alpha_z', 'price_asc', 'price_desc'] })
+  @IsOptional()
+  @IsIn(['newest', 'oldest', 'alpha', 'alpha_z', 'price_asc', 'price_desc'])
+  sort?: string;
 
   @ApiPropertyOptional({ default: 1 })
   @IsOptional()

@@ -74,17 +74,24 @@ export class AdminCafesService {
   ) {}
 
   async listCafes(filter: AdminCafeFilterDto) {
-    const { district, is_published, is_featured, search, page = 1, limit = 10 } = filter;
+    const { district, districts, vibes, priceMin, priceMax, sort, is_published, is_featured, search, page = 1, limit = 10 } = filter;
 
     const and: any[] = [];
     if (district !== undefined) {
       and.push({ OR: [{ district }, { districtEn: district }] });
     }
+    const districtList = districts?.split(',').map((value) => value.trim()).filter(Boolean) ?? [];
+    const vibeList = vibes?.split(',').map((value) => value.trim()).filter(Boolean) ?? [];
+    if (districtList.length) and.push({ district: { in: districtList } });
+    if (vibeList.length) and.push({ vibes: { hasSome: vibeList } });
+    if (priceMin !== undefined) and.push(priceMin === 0 ? { OR: [{ priceMin: { gte: 0 } }, { priceMin: null }] } : { priceMin: { gte: priceMin } });
+    if (priceMax !== undefined) and.push({ OR: [{ priceMax: { lte: priceMax } }, { priceMax: null }] });
     if (search) {
       and.push({
         OR: [
           { name: { contains: search, mode: 'insensitive' } },
           { nameEn: { contains: search, mode: 'insensitive' } },
+          { district: { contains: search, mode: 'insensitive' } },
           { address: { contains: search, mode: 'insensitive' } },
           { addressEn: { contains: search, mode: 'insensitive' } },
           { oneLiner: { contains: search, mode: 'insensitive' } },
@@ -100,12 +107,19 @@ export class AdminCafesService {
       ...(and.length && { AND: and }),
     };
 
+    const orderBy: any = {
+      oldest: [{ createdAt: 'asc' }, { id: 'asc' }],
+      alpha: [{ name: 'asc' }, { id: 'asc' }],
+      alpha_z: [{ name: 'desc' }, { id: 'desc' }],
+      price_asc: [{ priceMin: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
+      price_desc: [{ priceMin: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
+    };
     const [data, total] = await Promise.all([
       this.prisma.cafe.findMany({
         where,
         skip: (page - 1) * limit,
         take: limit,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        orderBy: orderBy[sort ?? ''] ?? [{ createdAt: 'desc' }, { id: 'desc' }],
         select: {
           id: true,
           name: true,
