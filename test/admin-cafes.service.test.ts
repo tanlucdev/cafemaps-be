@@ -5,6 +5,7 @@ import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { AdminCafesService } from '../src/admin/cafes/admin-cafes.service';
 import { ImageUploadFileValidator } from '../src/admin/cafes/admin-cafes.controller';
+import { AdminCafeFilterDto } from '../src/admin/cafes/dto/admin-cafe-filter.dto';
 import { CreateCafeDto } from '../src/admin/cafes/dto/create-cafe.dto';
 import { ToggleFeatureDto } from '../src/admin/cafes/dto/toggle-feature.dto';
 import { UpdateCafeDto } from '../src/admin/cafes/dto/update-cafe.dto';
@@ -91,7 +92,7 @@ test('listCafes applies admin filters and pagination', async () => {
   });
   assert.equal(findManyArgs.where.isPublished, false);
   assert.equal(findManyArgs.where.isFeatured, true);
-  assert.equal(findManyArgs.where.AND[1].OR.length, 6);
+  assert.equal(findManyArgs.where.AND[1].OR.length, 7);
   assert.equal(findManyArgs.select.parkingLocation, true);
   assert.equal(findManyArgs.select.parkingLocationEn, true);
   assert.equal(findManyArgs.select.vibesEn, true);
@@ -852,4 +853,35 @@ test('reorderCafeImages rejects incomplete, foreign, or duplicate image URLs', a
       service.reorderCafeImages('cafe-1', ['https://cdn.test/a.webp', 'https://cdn.test/a.webp']),
     BadRequestException,
   );
+});
+
+
+test('listCafes applies multi-value filters, price and sort on the server', async () => {
+  let args: any;
+  let counted: any;
+  const { service } = createService({ prisma: { cafe: {
+    findMany: async (value: any) => { args = value; return []; },
+    count: async (value: any) => { counted = value; return 21; },
+  } } });
+  const result = await service.listCafes({ districts: 'Quận 1,Quận 3', vibes: 'vintage,chill', priceMin: 10000, priceMax: 50000, sort: 'price_desc', page: 2, limit: 10 });
+  assert.deepEqual(args.where.AND, [
+    { district: { in: ['Quận 1', 'Quận 3'] } },
+    { vibes: { hasSome: ['vintage', 'chill'] } },
+    { priceMin: { gte: 10000 } },
+    { OR: [{ priceMax: { lte: 50000 } }, { priceMax: null }] },
+  ]);
+  assert.deepEqual(counted.where, args.where);
+  assert.deepEqual(args.orderBy[0], { priceMin: { sort: 'desc', nulls: 'last' } });
+  assert.equal(args.skip, 10);
+  assert.equal(result.meta.totalPages, 3);
+});
+
+
+test('admin filter parses boolean query strings with implicit conversion enabled', () => {
+  const dto = plainToInstance(AdminCafeFilterDto, { is_published: 'false', is_featured: 'true' }, { enableImplicitConversion: true });
+  assert.equal(dto.is_published, false);
+  assert.equal(dto.is_featured, true);
+  assert.equal(validateSync(dto).length, 0);
+  const invalid = plainToInstance(AdminCafeFilterDto, { is_published: 'invalid' }, { enableImplicitConversion: true });
+  assert.ok(validateSync(invalid).length > 0);
 });

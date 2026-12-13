@@ -173,7 +173,7 @@ QR code and a button to simulate payment.
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/admin/cafes` | List all cafés with filters `district`, `is_published`, `is_featured`, `search`, `page`, `limit` |
+| GET | `/api/admin/cafes` | List all cafés with filters `district`, `districts` (comma-separated), `vibes` (comma-separated, any), `priceMin`, `priceMax`, `sort` (`newest`, `oldest`, `alpha`, `alpha_z`, `price_asc`, `price_desc`), `is_published`, `is_featured`, `search`, `page`, `limit` |
 | GET | `/api/admin/cafes/:id` | Get café details |
 | POST | `/api/admin/cafes` | Create a café |
 | PATCH | `/api/admin/cafes/:id` | Update a café |
