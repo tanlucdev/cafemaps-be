@@ -395,10 +395,9 @@ test(
         await call(checkoutPath, 502, { method: 'POST', headers: retryBuyer });
       }
       rejectCheckout = false;
-      assert.equal(
-        (await call(checkoutPath, 429, { method: 'POST', headers: retryBuyer })).payload.message,
-        'CAFE_CHECKOUT_RATE_LIMIT',
-      );
+      const throttled = await call(checkoutPath, 429, { method: 'POST', headers: retryBuyer });
+      assert.equal(throttled.payload.message, 'CAFE_CHECKOUT_RATE_LIMIT');
+      assert.ok(Number(throttled.response.headers.get('Retry-After')) > 0);
     } finally {
       await prisma.user.deleteMany({ where: { id: { in: ids } } });
       await prisma.$disconnect();

@@ -158,6 +158,15 @@ The repository includes both [Dockerfile](Dockerfile) and [render.yaml](render.y
 
 The Docker image follows the same sequence and exposes port `3005`; set `PORT` when the platform assigns a different port. Render's configuration sets Node 22, runs `npm ci --include=dev`, generates Prisma Client, builds, deploys migrations, then starts the compiled app.
 
+### Rate-limit deployment
+
+Rate-limited routes return HTTP `429` with `Retry-After` in seconds and `Cache-Control: no-store`. The body retains the API error format. The checkout creation budget keeps `CAFE_CHECKOUT_RATE_LIMIT`. The forgot-password email budget retains the generic success response.
+
+- Set `RATE_LIMIT_PROXY_SECRET` to a shared random server-side secret on BE and FE. Requests through the Vercel rewrite carry a signed client IP. Signed SSR GETs have a separate budget. Direct requests use the socket IP on local or direct hosting. On Render, direct traffic uses a broader shared budget until the exact trusted ingress hop count is configured with `RATE_LIMIT_PROXY_HOPS`. Set this only when the origin is reachable through the verified ingress and the ingress appends the actual peer addresses.
+- Set `RATE_LIMIT_REDIS_URL` and `RATE_LIMIT_REDIS_TOKEN` for an Upstash-compatible Redis REST API located close to the backend. All BE replicas must use the same `RATE_LIMIT_NAMESPACE`. Use a different namespace for staging. Missing Redis credentials or an outage use bounded process-local counters.
+- Start in `RATE_LIMIT_MODE=measure` when rolling out to an existing deployment. Check would-be limits and IP attribution across direct and proxied callers. Switch to `enforce` after validating login, search, community upload and payment polling. `RATE_LIMIT_MODE=off` disables the new request budgets. Upload safety caps and the existing checkout, email, and OSRM budgets still apply.
+- Health, CORS preflight, OAuth redirects, CMS API routes, and the signed PayOS webhook have their own existing behavior.
+
 ## Repository layout
 
 ```text

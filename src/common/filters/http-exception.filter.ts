@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Logger,
 } from '@nestjs/common';
+import { RateLimitException } from '../rate-limit/rate-limit';
 import { Prisma } from '@prisma/client';
 
 @Catch()
@@ -41,6 +42,11 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       this.logger.error(`Prisma init error on ${request.path}`, (exception as Error).message);
     } else {
       this.logger.error(`Unhandled exception on ${request.path}`, exception);
+    }
+
+    if (exception instanceof RateLimitException) {
+      response.setHeader('Retry-After', exception.retryAfter);
+      response.setHeader('Cache-Control', 'no-store');
     }
 
     response.status(status).json({

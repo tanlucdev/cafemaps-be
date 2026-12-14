@@ -1,11 +1,10 @@
+import { RateLimitException } from '../common/rate-limit/rate-limit';
 import { randomInt } from 'node:crypto';
 import {
   BadGatewayException,
   BadRequestException,
   ConflictException,
   Injectable,
-  HttpException,
-  HttpStatus,
   Logger,
   NotFoundException,
   OnModuleDestroy,
@@ -130,14 +129,17 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
           if (!this.config.get('PAYOS_RETURN_URL')) {
             throw new ServiceUnavailableException('PAYOS_RETURN_URL_NOT_CONFIGURED');
           }
-          const recent = await tx.cafeDetailPayment.count({
-            where: {
-              userId,
-              expiresAt: { gt: new Date(now.getTime() - (60 - CHECKOUT_MINUTES) * 60_000) },
-            },
+          const windowMs = (60 - CHECKOUT_MINUTES) * 60_000;
+          const recent = await tx.cafeDetailPayment.findMany({
+            where: { userId, expiresAt: { gt: new Date(now.getTime() - windowMs) } },
+            orderBy: { expiresAt: 'desc' },
+            select: { expiresAt: true },
+            take: HOURLY_CHECKOUT_LIMIT,
           });
-          if (recent >= HOURLY_CHECKOUT_LIMIT) {
-            throw new HttpException('CAFE_CHECKOUT_RATE_LIMIT', HttpStatus.TOO_MANY_REQUESTS);
+          const oldest = recent[HOURLY_CHECKOUT_LIMIT - 1];
+          if (oldest) {
+            const retryAfter = Math.ceil((oldest.expiresAt.getTime() + windowMs - now.getTime()) / 1000);
+            throw new RateLimitException(retryAfter, 'CAFE_CHECKOUT_RATE_LIMIT');
           }
         }
 

@@ -112,9 +112,9 @@ test('community route accepts optional JWT while owner routes require JWT', () =
   const guard = new OptionalJwtAuthGuard();
   assert.deepEqual(guard.handleRequest(null, { id: 'user-1' }), { id: 'user-1' });
   assert.equal(guard.handleRequest(new Error('jwt expired'), null), null);
-  assert.deepEqual(
-    Reflect.getMetadata(GUARDS_METADATA, SubmissionsController.prototype.createCommunity),
-    [OptionalJwtAuthGuard],
+  assert.equal(
+    Reflect.getMetadata(GUARDS_METADATA, SubmissionsController.prototype.createCommunity)[0],
+    OptionalJwtAuthGuard,
   );
   assert.deepEqual(Reflect.getMetadata(GUARDS_METADATA, SubmissionsController.prototype.create), [
     JwtAuthGuard,

@@ -1,3 +1,4 @@
+import { takeRateLimit } from '../common/rate-limit/rate-limit.store';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
@@ -109,9 +110,12 @@ export class RouteDistanceService {
     }
   }
 
-  private reserveRequestSlot() {
+  private async reserveRequestSlot() {
     const minIntervalMs = this.minIntervalMs;
     if (minIntervalMs <= 0) return true;
+    if (process.env.RATE_LIMIT_REDIS_URL && process.env.RATE_LIMIT_REDIS_TOKEN) {
+      return !(await takeRateLimit('osrm', this.baseUrl, 1, minIntervalMs));
+    }
 
     const now = Date.now();
     if (now - this.lastRequestAt < minIntervalMs) return false;
@@ -131,7 +135,7 @@ export class RouteDistanceService {
     const cached = this.getCached(cacheKey);
     if (cached) return cached;
 
-    if (!this.reserveRequestSlot()) {
+    if (!(await this.reserveRequestSlot())) {
       this.logger.warn('OSRM request skipped by rate limit; falling back to straight distance');
       return null;
     }

@@ -1,3 +1,4 @@
+import { RateLimit } from '../common/rate-limit/rate-limit';
 import {
   Body,
   Controller,
@@ -29,7 +30,7 @@ export class PaymentsController {
   }
 
   @Post('cafe-detail')
-  @UseGuards(JwtAuthGuard)
+  @RateLimit('checkout', JwtAuthGuard)
   @ApiBearerAuth()
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({
@@ -43,7 +44,7 @@ export class PaymentsController {
   }
 
   @Get('cafe-detail/:orderCode')
-  @UseGuards(JwtAuthGuard)
+  @RateLimit('paymentStatus', JwtAuthGuard)
   @ApiBearerAuth()
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Read the signed-in account’s checkout status' })

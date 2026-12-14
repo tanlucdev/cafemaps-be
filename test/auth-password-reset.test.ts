@@ -133,7 +133,6 @@ test('only one concurrent reset can claim a valid token', async () => {
   const transaction = async (callback: (tx: any) => Promise<unknown>) =>
     callback({
       passwordResetToken: {
-        findUnique: async () => ({ userId: 'user-1' }),
         updateMany: async () => {
           if (used) return { count: 0 };
           used = true;
@@ -146,7 +145,14 @@ test('only one concurrent reset can claim a valid token', async () => {
         },
       },
     });
-  const service = new AuthService({ $transaction: transaction } as any, {} as any, {} as any);
+  const service = new AuthService(
+    {
+      passwordResetToken: { findUnique: async () => ({ userId: 'user-1' }) },
+      $transaction: transaction,
+    } as any,
+    {} as any,
+    {} as any,
+  );
   const results = await Promise.allSettled([
     service.resetPassword('a-token', 'password123'),
     service.resetPassword('a-token', 'password123'),
@@ -159,14 +165,8 @@ test('only one concurrent reset can claim a valid token', async () => {
 test('expired or used token is rejected before changing a password', async () => {
   const service = new AuthService(
     {
-      $transaction: async (callback: (tx: any) => Promise<unknown>) =>
-        callback({
-          passwordResetToken: {
-            findUnique: async () => ({ userId: 'user-1' }),
-            updateMany: async () => ({ count: 0 }),
-          },
-          user: { update: async () => assert.fail('must not update password') },
-        }),
+      passwordResetToken: { findUnique: async () => null },
+      $transaction: async () => assert.fail('must not open a write transaction'),
     } as any,
     {} as any,
     {} as any,

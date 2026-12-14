@@ -1,3 +1,4 @@
+import { RateLimit } from '../common/rate-limit/rate-limit';
 import { randomUUID } from 'crypto';
 import {
   Controller,
@@ -39,7 +40,7 @@ export class CafesController {
   ) {}
 
   @Get()
-  @UseGuards(OptionalJwtAuthGuard)
+  @RateLimit('search', OptionalJwtAuthGuard)
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'List cafes with filters and pagination' })
   findAll(@Query() filter: CafeFilterDto, @CurrentUser() user?: { id: string }) {
@@ -55,7 +56,7 @@ export class CafesController {
   }
 
   @Get('detail-quota')
-  @UseGuards(OptionalJwtAuthGuard)
+  @RateLimit('detailAccess', OptionalJwtAuthGuard)
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Read the current monthly cafe detail quota without consuming an open' })
   detailQuota(
@@ -87,7 +88,7 @@ export class CafesController {
   }
 
   @Get('nearby/discovery')
-  @UseGuards(OptionalJwtAuthGuard)
+  @RateLimit('nearby', OptionalJwtAuthGuard)
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Find nearby cafe previews' })
   findNearbyDiscovery(@Query() filter: CafeFilterDto, @CurrentUser() user?: { id: string }) {
@@ -95,6 +96,7 @@ export class CafesController {
   }
 
   @Get('nearby')
+  @RateLimit('nearby')
   @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'Find cafes near a location (PostGIS, optional OSRM route distance)' })
   @ApiQuery({ name: 'lat', required: true, type: Number })
@@ -150,6 +152,7 @@ export class CafesController {
   }
 
   @Get('quiz-match')
+  @RateLimit('search')
   @Header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300')
   @ApiOperation({ summary: 'Recommend cafes by vibe and purpose' })
   @ApiQuery({ name: 'vibes', required: false, example: 'Cozy,Artistic' })
@@ -170,6 +173,7 @@ export class CafesController {
   }
 
   @Get(':slug/similar')
+  @RateLimit('search')
   @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'Find public cafes with a similar vibe' })
   findSimilar(@Param('slug') slug: string, @Query('locale') locale?: string) {
@@ -191,7 +195,7 @@ export class CafesController {
   }
 
   @Post(':id/view')
-  @UseGuards(OptionalJwtAuthGuard)
+  @RateLimit('cafeView', OptionalJwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Track a public cafe detail view' })
   async trackView(
@@ -235,7 +239,7 @@ export class CafesController {
   }
 
   @Get(':slug/detail')
-  @UseGuards(OptionalJwtAuthGuard)
+  @RateLimit('cafeDetail', OptionalJwtAuthGuard)
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Read cafe detail with a valid read grant' })
   async readDetail(
@@ -266,7 +270,7 @@ export class CafesController {
   }
 
   @Get(':slug/detail/media')
-  @UseGuards(OptionalJwtAuthGuard)
+  @RateLimit('cafeDetail', OptionalJwtAuthGuard)
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Read media for an opened cafe detail' })
   async readDetailMedia(
@@ -291,7 +295,7 @@ export class CafesController {
   }
 
   @Post(':slug/detail-open')
-  @UseGuards(OptionalJwtAuthGuard)
+  @RateLimit('detailAccess', OptionalJwtAuthGuard)
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Record one distinct monthly open and return the authoritative quota' })
@@ -306,7 +310,7 @@ export class CafesController {
   }
 
   @Post(':slug/detail-access')
-  @UseGuards(OptionalJwtAuthGuard)
+  @RateLimit('detailAccess', OptionalJwtAuthGuard)
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({
@@ -336,6 +340,7 @@ export class CafesController {
   }
 
   @Get(':slug')
+  @RateLimit('cafeDetail')
   @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'Get public cafe preview by slug' })
   findOne(@Param('slug') slug: string, @Query('locale') locale?: string) {

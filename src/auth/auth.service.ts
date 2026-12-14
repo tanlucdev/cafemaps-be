@@ -159,23 +159,21 @@ export class AuthService {
   }
 
   async resetPassword(token: string, newPassword: string) {
-    const tokenHash = hashResetToken(token);
+    const criteria = {
+      tokenHash: hashResetToken(token),
+      used: false,
+      user: { isHidden: false },
+    };
+    const resetToken = await this.prisma.passwordResetToken.findUnique({
+      where: { ...criteria, expiresAt: { gt: new Date() } },
+      select: { userId: true },
+    });
+    if (!resetToken) throw new BadRequestException('Token is invalid or has expired');
+
     const passwordHash = await bcrypt.hash(newPassword, 10);
-
     await this.prisma.$transaction(async (tx) => {
-      const resetToken = await tx.passwordResetToken.findUnique({
-        where: { tokenHash },
-        select: { userId: true },
-      });
-      if (!resetToken) throw new BadRequestException('Token is invalid or has expired');
-
       const claimed = await tx.passwordResetToken.updateMany({
-        where: {
-          tokenHash,
-          used: false,
-          expiresAt: { gt: new Date() },
-          user: { isHidden: false },
-        },
+        where: { ...criteria, expiresAt: { gt: new Date() } },
         data: { used: true },
       });
       if (claimed.count !== 1) throw new BadRequestException('Token is invalid or has expired');

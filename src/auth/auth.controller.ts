@@ -1,3 +1,4 @@
+import { RateLimit } from '../common/rate-limit/rate-limit';
 import {
   BadRequestException,
   Body,
@@ -38,6 +39,7 @@ export class AuthController {
   ) {}
 
   @Post('register')
+  @RateLimit('register')
   @ApiOperation({ summary: 'Register a new account' })
   async register(
     @Body() dto: RegisterDto,
@@ -51,6 +53,7 @@ export class AuthController {
   }
 
   @Post('login')
+  @RateLimit('login')
   @ApiOperation({ summary: 'Login and receive a JWT token' })
   async login(
     @Body() dto: LoginDto,
@@ -134,12 +137,14 @@ export class AuthController {
   }
 
   @Post('forgot-password')
+  @RateLimit('forgotPassword')
   @ApiOperation({ summary: 'Request password reset — sends a link via email' })
   forgotPassword(@Body() dto: ForgotPasswordDto) {
     return this.authService.forgotPassword(dto.email, dto.locale ?? 'vi');
   }
 
   @Post('reset-password')
+  @RateLimit('resetPassword')
   @ApiOperation({ summary: 'Reset password using token from email' })
   resetPassword(@Body() dto: ResetPasswordDto) {
     return this.authService.resetPassword(dto.token, dto.newPassword);

@@ -1,3 +1,4 @@
+import { RateLimit } from '../common/rate-limit/rate-limit';
 import {
   Body,
   Controller,
@@ -32,6 +33,7 @@ import {
   ImageUploadFileValidator,
   validateBatchFiles,
   validateCommunityFiles,
+  communityImageStorage,
   MAX_IMAGE_BYTES,
   MAX_BATCH_IMAGES,
   MAX_COMMUNITY_IMAGES,
@@ -53,7 +55,7 @@ export class SubmissionsController {
   constructor(private readonly submissionsService: SubmissionsService) {}
 
   @Post('community')
-  @UseGuards(OptionalJwtAuthGuard)
+  @RateLimit('community', OptionalJwtAuthGuard)
   @ApiOperation({ summary: 'Submit a community cafe with optional images' })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
@@ -70,7 +72,13 @@ export class SubmissionsController {
   })
   @UseInterceptors(
     FilesInterceptor('photos', MAX_COMMUNITY_IMAGES, {
-      limits: { files: MAX_COMMUNITY_IMAGES, fileSize: MAX_IMAGE_BYTES },
+      storage: communityImageStorage,
+      limits: {
+        files: MAX_COMMUNITY_IMAGES,
+        fileSize: MAX_IMAGE_BYTES,
+        fields: 3,
+        fieldSize: 8 * 1024,
+      },
     }),
   )
   createCommunity(
@@ -147,7 +155,7 @@ export class SubmissionsController {
 
   @Post(':id/images')
   @UploadResponse()
-  @UseGuards(JwtAuthGuard)
+  @RateLimit('ownerUpload', JwtAuthGuard)
   @ApiOperation({ summary: 'Upload gallery image for current user submission' })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
@@ -176,7 +184,7 @@ export class SubmissionsController {
 
   @Post(':id/images/batch')
   @UploadResponse()
-  @UseGuards(JwtAuthGuard)
+  @RateLimit('ownerUpload', JwtAuthGuard)
   @ApiOperation({ summary: 'Upload gallery images for current user submission' })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
@@ -200,7 +208,7 @@ export class SubmissionsController {
 
   @Post(':id/menu')
   @UploadResponse()
-  @UseGuards(JwtAuthGuard)
+  @RateLimit('ownerUpload', JwtAuthGuard)
   @ApiOperation({ summary: 'Upload menu image for current user submission' })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
@@ -229,7 +237,7 @@ export class SubmissionsController {
 
   @Post(':id/menu/batch')
   @UploadResponse()
-  @UseGuards(JwtAuthGuard)
+  @RateLimit('ownerUpload', JwtAuthGuard)
   @ApiOperation({ summary: 'Upload menu images for current user submission' })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
