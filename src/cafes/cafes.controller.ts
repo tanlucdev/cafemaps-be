@@ -21,6 +21,7 @@ import { CafeDetailAccessService } from '../cafe-detail-access/cafe-detail-acces
 import { parseCookies } from '../auth/services/auth-cookie.service';
 import { CafesService } from './cafes.service';
 import { CafeFilterDto } from './dto/cafe-filter.dto';
+import { CafeMapDto } from './dto/cafe-map.dto';
 import { CafeVotesService } from './cafe-votes.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard';
@@ -84,6 +85,27 @@ export class CafesController {
   })
   getSitemapEntries() {
     return this.cafesService.getSitemapEntries();
+  }
+
+  @Get('map')
+  @ApiOperation({ summary: 'List public café pins inside the map viewport' })
+  @ApiOkResponse({
+    description: 'Public map previews in data and a nextCursor UUID or null',
+    headers: {
+      'Cache-Control': {
+        description: 'Public for viewport-only requests, private no-store for nearby searches',
+        schema: { type: 'string' },
+      },
+    },
+  })
+  findMapPins(@Query() query: CafeMapDto, @Res({ passthrough: true }) res: Response) {
+    res.setHeader(
+      'Cache-Control',
+      query.lat != null || query.lng != null || query.radius != null
+        ? 'private, no-store'
+        : 'public, max-age=30',
+    );
+    return this.cafesService.findMapPins(query);
   }
 
   @Get('nearby/discovery')
@@ -333,6 +355,15 @@ export class CafesController {
       throw new UnauthorizedException('DETAIL_GUEST_QUOTA_EXHAUSTED');
     if (result.status === 'quota-exhausted') throw new ForbiddenException('DETAIL_QUOTA_EXHAUSTED');
     return result.cafe;
+  }
+
+  @Get(':slug/map-preview')
+  @Header('Cache-Control', 'public, max-age=60')
+  @ApiOperation({
+    summary: 'Get public map preview with up to three café photos and basic information',
+  })
+  mapPreview(@Param('slug') slug: string, @Query('locale') locale?: string) {
+    return this.cafesService.findMapPreview(slug, locale);
   }
 
   @Get(':slug')

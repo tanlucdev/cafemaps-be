@@ -1,0 +1,17 @@
+$kind: http-request
+name: Public selected café preview
+order: 1500
+method: GET
+url: '{{base_url}}/cafes/{{map_preview_slug}}/map-preview?locale=vi'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Preview returns at most three distinct photos and basic information', () => {
+        pm.response.to.have.status(200);
+        const body = pm.response.json();
+        pm.expect(Object.keys(body).sort()).to.eql(['amenities', 'photos', 'priceMax', 'priceMin']);
+        pm.expect(body.photos).to.be.an('array');
+        pm.expect(body.photos.length).to.be.at.most(3);
+        pm.expect(new Set(body.photos).size).to.eql(body.photos.length);
+      });

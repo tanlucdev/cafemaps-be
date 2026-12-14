@@ -1,0 +1,13 @@
+$kind: http-request
+name: Nearby map cache privacy
+order: 3500
+method: GET
+url: '{{base_url}}/cafes/map?west=106.50&south=10.60&east=106.95&north=11.01&lat=10.77&lng=106.70&radius=2'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Coordinates are not stored by browser or shared caches', () => {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.headers.get('Cache-Control')).to.eql('private, no-store');
+      });

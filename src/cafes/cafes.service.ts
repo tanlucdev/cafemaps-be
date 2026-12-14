@@ -3,13 +3,15 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CafeFilterDto } from './dto/cafe-filter.dto';
+import { CafeMapDto } from './dto/cafe-map.dto';
+import { addCafeListFilters, cafeRadiusFilter } from './cafe-list-filters.query';
+import { findCafeMapPins } from './cafe-map.query';
 import { RouteDistanceService } from './route-distance.service';
 import { serializeLocalizedCafe } from './cafe.mapper';
 import {
   cafeListSelect,
   cafeOrderBy,
   DistanceMode,
-  getVietnamTimeAsDate,
   NearbyCafeRow,
   hoursWhere,
   openNowWhere,
@@ -43,18 +45,73 @@ export class CafesService {
   }
 
   async getPublicHome(locale?: string) {
-    const result = await this.findAll({ locale: locale === 'en' ? 'en' : 'vi', page: 1, limit: 9, sort: 'popular' });
+    const result = await this.findAll({
+      locale: locale === 'en' ? 'en' : 'vi',
+      page: 1,
+      limit: 9,
+      sort: 'popular',
+    });
     return {
       ...result,
       data: result.data.map((cafe) => {
-        const { id, name, slug, address, district, openingTime, closingTime, priceMin, priceMax,
-          oneLiner, parkingLocation, vibes, purposes, amenities, tags, rating, isFeatured,
-          featuredOrder, viewCount, coverImage, coverImageCrop, chain, createdAt, updatedAt,
-          savedCount, voteCount, weeklyVoteCount } = cafe;
-        return { id, name, slug, address, district, openingTime, closingTime, priceMin, priceMax,
-          oneLiner, parkingLocation, vibes, purposes, amenities, tags, rating, isFeatured,
-          featuredOrder, viewCount, coverImage, coverImageCrop, chain: chain && { id: chain.id, name: chain.name, slug: chain.slug },
-          createdAt, updatedAt, savedCount, voteCount, weeklyVoteCount };
+        const {
+          id,
+          name,
+          slug,
+          address,
+          district,
+          openingTime,
+          closingTime,
+          priceMin,
+          priceMax,
+          oneLiner,
+          parkingLocation,
+          vibes,
+          purposes,
+          amenities,
+          tags,
+          rating,
+          isFeatured,
+          featuredOrder,
+          viewCount,
+          coverImage,
+          coverImageCrop,
+          chain,
+          createdAt,
+          updatedAt,
+          savedCount,
+          voteCount,
+          weeklyVoteCount,
+        } = cafe;
+        return {
+          id,
+          name,
+          slug,
+          address,
+          district,
+          openingTime,
+          closingTime,
+          priceMin,
+          priceMax,
+          oneLiner,
+          parkingLocation,
+          vibes,
+          purposes,
+          amenities,
+          tags,
+          rating,
+          isFeatured,
+          featuredOrder,
+          viewCount,
+          coverImage,
+          coverImageCrop,
+          chain: chain && { id: chain.id, name: chain.name, slug: chain.slug },
+          createdAt,
+          updatedAt,
+          savedCount,
+          voteCount,
+          weeklyVoteCount,
+        };
       }),
     };
   }
@@ -248,7 +305,9 @@ export class CafesService {
         const matchedVibe = normalizeSimilarTags(vibes).find((value) =>
           sourceVibes.includes(value),
         );
-        return [{ cafe: this.serializeListCafe(cafe, locale), matchedVibe: matchedVibe ?? fallback }];
+        return [
+          { cafe: this.serializeListCafe(cafe, locale), matchedVibe: matchedVibe ?? fallback },
+        ];
       }),
     };
   }
@@ -338,6 +397,24 @@ export class CafesService {
     return cafe.id;
   }
 
+  async findMapPreview(slug: string, locale?: string) {
+    const cafe = await this.prisma.cafe.findFirst({
+      where: this.byPublicSlug(slug),
+      select: {
+        coverImage: true,
+        images: true,
+        priceMin: true,
+        priceMax: true,
+        amenities: true,
+        amenitiesEn: true,
+      },
+    });
+    if (!cafe) throw new NotFoundException(`Cafe not found with slug: ${slug}`);
+    const { coverImage, images, ...info } = cafe;
+    const photos = [...new Set([coverImage, ...images].filter(Boolean))].slice(0, 3);
+    return { photos, ...serializeLocalizedCafe(info, locale) };
+  }
+
   async findPreview(slug: string, locale?: string) {
     const cafe = await this.prisma.cafe.findFirst({
       where: this.byPublicSlug(slug),
@@ -409,6 +486,10 @@ export class CafesService {
 
   private isUuid(value: string) {
     return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+  }
+
+  findMapPins(query: CafeMapDto) {
+    return findCafeMapPins(this.prisma, query);
   }
 
   async findNearby(
@@ -710,68 +791,15 @@ function discoveryWhere(filter: CafeFilterDto) {
     Prisma.sql`c.is_published = true AND c.is_hidden = false`,
     Prisma.sql`c.location IS NOT NULL`,
   ];
-  const radiusMeters = (filter.radius ?? 2) * 1000;
-  parts.push(Prisma.sql`
-    ST_DWithin(
-      c.location,
-      ST_SetSRID(ST_MakePoint(${filter.lng!}, ${filter.lat!}), 4326)::geography,
-      ${radiusMeters}
-    )
-  `);
+  parts.push(cafeRadiusFilter(filter.lat!, filter.lng!, filter.radius));
   addCafeListFilters(parts, filter);
-  if (filter.openNow) {
-    parts.push(Prisma.sql`
-        c.opening_time IS NOT NULL AND c.closing_time IS NOT NULL AND (
-        c.opening_time = c.closing_time OR
-        (c.closing_time > c.opening_time AND timezone('Asia/Ho_Chi_Minh', NOW())::time BETWEEN c.opening_time AND c.closing_time) OR
-        (c.closing_time <= c.opening_time AND (timezone('Asia/Ho_Chi_Minh', NOW())::time >= c.opening_time OR timezone('Asia/Ho_Chi_Minh', NOW())::time < c.closing_time))
-      )
-    `);
-  }
   return Prisma.join(parts, ' AND ');
-}
-
-function addCafeListFilters(parts: Prisma.Sql[], filter: CafeFilterDto) {
-  const districts = filter.districts?.length
-    ? filter.districts
-    : filter.district
-      ? [filter.district]
-      : [];
-  if (districts.length) {
-    parts.push(
-      Prisma.sql`(c.district IN (${Prisma.join(districts)}) OR c.district_en IN (${Prisma.join(districts)}))`,
-    );
-  }
-  if (filter.search) {
-    const search = `%${filter.search}%`;
-    parts.push(Prisma.sql`(
-      c.name ILIKE ${search} OR c.name_en ILIKE ${search} OR c.address ILIKE ${search}
-      OR c.address_en ILIKE ${search} OR c.one_liner ILIKE ${search} OR c.one_liner_en ILIKE ${search}
-    )`);
-  }
-  addDiscoveryArrayFilter(parts, 'vibes', filter.vibes);
-  addDiscoveryArrayFilter(parts, 'purposes', filter.purposes);
-  addDiscoveryArrayFilter(parts, 'tags', filter.tags);
-  if (filter.priceRange) {
-    const price = discoveryPriceFilter(filter.priceRange);
-    if (price !== Prisma.empty) parts.push(price);
-  }
-  if (filter.hours === 'open_at_7') parts.push(Prisma.sql`c.opening_time = TIME '07:00:00'`);
-  if (filter.hours === 'open_24h') parts.push(Prisma.sql`c.opening_time = c.closing_time`);
 }
 
 function popularPageQuery(filter: CafeFilterDto, offset: number, limit: number) {
   const parts = [Prisma.sql`c.is_published = true AND c.is_hidden = false`];
   addCafeListFilters(parts, filter);
   if (filter.chainId) parts.push(Prisma.sql`c.chain_id = ${filter.chainId}::uuid`);
-  if (filter.openNow) {
-    const now = Prisma.sql`${getVietnamTimeAsDate().toISOString().slice(11, 19)}::time`;
-    parts.push(Prisma.sql`(
-      c.opening_time = c.closing_time
-      OR (c.opening_time <= ${now} AND c.closing_time > ${now})
-      OR (c.closing_time <= c.opening_time AND (c.opening_time <= ${now} OR c.closing_time > ${now}))
-    )`);
-  }
 
   const { start, end } = CafeVotesService.weekRange();
   const order = Prisma.sql`
@@ -803,34 +831,6 @@ function popularPageQuery(filter: CafeFilterDto, offset: number, limit: number) 
     ) ranked ON true
     ORDER BY ${order}
   `;
-}
-
-function addDiscoveryArrayFilter(
-  parts: Prisma.Sql[],
-  column: 'vibes' | 'purposes' | 'tags',
-  values?: string[],
-) {
-  if (!values?.length) return;
-  const englishColumn = `${column}_en`;
-  parts.push(Prisma.sql`(
-    c.${Prisma.raw(column)} && ARRAY[${Prisma.join(values)}]::text[] OR
-    c.${Prisma.raw(englishColumn)} && ARRAY[${Prisma.join(values)}]::text[]
-  )`);
-}
-
-function discoveryPriceFilter(priceRange: string) {
-  switch (priceRange) {
-    case 'under_50k':
-      return Prisma.sql`c.price_max <= 50000`;
-    case 'price_50k_100k':
-      return Prisma.sql`c.price_min >= 50000 AND c.price_max <= 100000`;
-    case 'price_100k_150k':
-      return Prisma.sql`c.price_min >= 100000 AND c.price_max <= 150000`;
-    case 'above_150k':
-      return Prisma.sql`c.price_min >= 150000`;
-    default:
-      return Prisma.empty;
-  }
 }
 
 function discoveryOrder(sort: CafeFilterDto['sort']) {

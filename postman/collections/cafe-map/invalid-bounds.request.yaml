@@ -1,0 +1,17 @@
+$kind: http-request
+name: Reject inverted latitude bounds
+order: 3000
+method: GET
+url: '{{base_url}}/cafes/map?west=106.50&south=11.01&east=106.95&north=10.60'
+queryParams:
+  west: '106.50'
+  south: '11.01'
+  east: '106.95'
+  north: '10.60'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Invalid bounds return 400', () => {
+        pm.response.to.have.status(400);
+      });
