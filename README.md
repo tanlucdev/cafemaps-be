@@ -89,7 +89,7 @@ Start from [.env.example](.env.example). Required values depend on the features 
 | `GOOGLE_PLACES_API_KEY` | Optional Google Places lookups |
 | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | Password-reset email delivery |
 | `OSRM_*` | Optional route-distance provider settings |
-| `CAFE_DETAIL_ACCESS_MODE` | Cafe detail access behavior (`measure` or `enforce`) |
+| `CAFE_DETAIL_ACCESS_MODE` | Legacy PayOS checkout switch (`measure` or `enforce`) |
 | `PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, `PAYOS_CHECKSUM_KEY`, `PAYOS_RETURN_URL` | PayOS cafe-detail payments |
 | `PAYOS_MOCK_ENABLED` | Development-only PayOS mock switch |
 
@@ -127,7 +127,7 @@ Login and registration issue an auth cookie used by the API; bearer JWT authenti
 
 ### Cafe detail payments
 
-`CAFE_DETAIL_ACCESS_MODE=measure` serves detail requests while recording access. `enforce` enables the access limit and PayOS entitlement flow. Register the deployed PayOS webhook after credentials are configured:
+Café details, photos, and menus are public in both modes. `CAFE_DETAIL_ACCESS_MODE=enforce` enables PayOS checkout, and `measure` limits live checkout to the configured smoke-test account. Register the deployed PayOS webhook after credentials are configured:
 
 ```bash
 npm run payos:register-webhook -- https://<backend-host>

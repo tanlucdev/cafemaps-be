@@ -379,20 +379,6 @@ export class CafesService {
     return cafe;
   }
 
-  async hasDetailOpen(identity: string, cafeId: string, limited: boolean) {
-    const month = new Intl.DateTimeFormat('sv-SE', {
-      timeZone: 'Asia/Ho_Chi_Minh',
-      year: 'numeric',
-      month: '2-digit',
-    }).format(new Date());
-    return Boolean(
-      await this.prisma.cafeDetailOpen.findFirst({
-        where: { identity, cafeId, month, ...(limited && { free: true }) },
-        select: { cafeId: true },
-      }),
-    );
-  }
-
   private async serializeCafeWithVotes(
     cafe: { id: string },
     locale?: string,
