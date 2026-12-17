@@ -177,7 +177,7 @@ test(
       );
       assert.equal(
         (await call('/cafes/detail-quota', 200, { headers: buyer })).payload.status,
-        'limited',
+        'measure',
       );
       const checkoutStartedAt = Date.now();
       const results = await Promise.all(
