@@ -1,0 +1,32 @@
+$kind: http-request
+name: Public map viewport
+order: 1000
+method: GET
+url: '{{base_url}}/cafes/map?west=106.50&south=10.60&east=106.95&north=11.01&limit=2'
+queryParams:
+  west: '106.50'
+  south: '10.60'
+  east: '106.95'
+  north: '11.01'
+  limit: '2'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      const body = pm.response.json();
+      pm.test('Public viewport returns a bounded page and cursor', () => {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.headers.get("Cache-Control")).to.eql("public, max-age=30");
+        pm.expect(body.data).to.have.lengthOf(2);
+        pm.expect(body.nextCursor).to.eql(body.data[1].id);
+      });
+      pm.test('Pins contain only public preview fields and are within bounds', () => {
+        body.data.forEach(pin => {
+          pm.expect(pin.lat).to.be.within(10.60, 11.01);
+          pm.expect(pin.lng).to.be.within(106.50, 106.95);
+          pm.expect(pin).not.to.have.property('description');
+          pm.expect(pin).not.to.have.property('images');
+        });
+      });
+      pm.collectionVariables.set('cursor', body.nextCursor);
+      pm.collectionVariables.set('map_preview_slug', body.data[0].slug);

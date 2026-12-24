@@ -1,0 +1,22 @@
+$kind: http-request
+name: Next map page
+order: 2000
+method: GET
+url: '{{base_url}}/cafes/map?west=106.50&south=10.60&east=106.95&north=11.01&limit=2&cursor={{cursor}}'
+queryParams:
+  west: '106.50'
+  south: '10.60'
+  east: '106.95'
+  north: '11.01'
+  limit: '2'
+  cursor: '{{cursor}}'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Cursor advances without repeating pins', () => {
+        pm.response.to.have.status(200);
+        const { data } = pm.response.json();
+        pm.expect(data).to.have.lengthOf(2);
+        pm.expect(data.every(pin => pin.id > pm.collectionVariables.get('cursor'))).to.equal(true);
+      });

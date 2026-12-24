@@ -125,6 +125,12 @@ Login and registration issue an auth cookie used by the API; bearer JWT authenti
 
 `GET /api/cafes/nearby` uses PostGIS. `distanceMode=straight` returns PostGIS straight-line distance. With `OSRM_BASE_URL` configured, `distanceMode=route` requests driving distance and falls back to straight-line distance when OSRM is unavailable.
 
+### Map pins
+
+`GET /api/cafes/map?west=106.58&south=10.69&east=106.88&north=10.90&locale=vi` returns public, visible cafés with coordinates inside the inclusive viewport. Send `search` for a literal substring match against the name, address, or district and `purposes` for comma-separated purpose labels. The API accepts bounds that cross the antimeridian (`west > east`). Missing, invalid, or zero-size bounds return HTTP 400.
+
+The response contains `data` with lightweight map previews and `nextCursor` with a UUID or `null`. The default page size is 100, with a maximum of 200. Pass `nextCursor` as `cursor` with the same bounds and filters until it is `null`. The endpoint is public and uses the same published and visible rules as nearby search.
+
 ### Cafe detail payments
 
 Café details, photos, and menus are public in both modes. `CAFE_DETAIL_ACCESS_MODE=enforce` enables PayOS checkout, and `measure` limits live checkout to the configured smoke-test account. Register the deployed PayOS webhook after credentials are configured:

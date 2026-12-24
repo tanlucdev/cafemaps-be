@@ -1,0 +1,6 @@
+$kind: collection
+name: Cafe Maps viewport
+variables:
+  base_url: http://127.0.0.1:3130/api
+auth:
+  type: noauth
