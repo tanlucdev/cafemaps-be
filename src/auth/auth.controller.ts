@@ -41,11 +41,9 @@ export class AuthController {
   @ApiOperation({ summary: 'Register a new account' })
   async register(
     @Body() dto: RegisterDto,
-    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
     const result = await this.authService.register(dto);
-    await this.detailAccess.mergeOnLogin(this.detailAccess.readBrowser(req.headers.cookie), result.user.id);
     this.authCookieService.setJwtCookie(res, result.token);
     return result;
   }
@@ -54,11 +52,9 @@ export class AuthController {
   @ApiOperation({ summary: 'Login and receive a JWT token' })
   async login(
     @Body() dto: LoginDto,
-    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
     const result = await this.authService.login(dto);
-    await this.detailAccess.mergeOnLogin(this.detailAccess.readBrowser(req.headers.cookie), result.user.id);
     this.authCookieService.setJwtCookie(res, result.token);
     return result;
   }
@@ -90,7 +86,6 @@ export class AuthController {
     }
 
     const result = await this.googleOAuthService.finish(code);
-    await this.detailAccess.mergeOnLogin(this.detailAccess.readBrowser(req.headers.cookie), result.user.id);
     this.authCookieService.setJwtCookie(res, result.token);
     return res.redirect(normalizeReturnUrl(saved.returnUrl));
   }
@@ -109,12 +104,10 @@ export class AuthController {
   @Header('Cache-Control', 'private, no-store')
   async getMe(
     @CurrentUser() user: { id: string },
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
   ) {
     const profile = await this.authService.getMe(user.id);
     if (!profile) return null;
-    return { ...profile, detailPassExpiresAt: await this.detailAccess.pass(req, res, user) };
+    return { ...profile, detailPassExpiresAt: await this.detailAccess.pass(user) };
   }
 
   @Patch('profile')

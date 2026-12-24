@@ -106,16 +106,15 @@ src/
 | GET | `/api/cafes/districts` | None | List districts with cafés |
 | GET | `/api/cafes/quiz-match` | None | Return the top 10 cafés by vibe and purpose |
 | GET | `/api/cafes/:slug` | None | Return a public café preview |
-| POST | `/api/cafes/:slug/detail-access` | Guest or JWT | Return details, including the menu and photo album. Responses use `private, no-store`. |
+| GET | `/api/cafes/:slug/detail` | None | Read public café details. Use `projection=core` to omit gallery and menu data. |
+| GET | `/api/cafes/:slug/detail/media` | None | Read the public gallery and menu data. |
+| POST | `/api/cafes/:slug/detail-access` | None | Return public detail for legacy clients. |
+| POST | `/api/cafes/:slug/detail-open` | Optional JWT | Acknowledge a legacy open without recording quota usage. |
+| GET | `/api/cafes/detail-quota` | Optional JWT | Return `unlimited` for an active Plus plan or the legacy `measure` status. |
 
-Each distinct café counts once per calendar month in Vietnam. The first POST
-returns `428` with the `cafe-detail-guest` cookie. Retry with the cookie to get the details.
-A `401` response requires sign-in. A `403` response indicates that the account has used its free allowance.
-
-Set `CAFE_DETAIL_ACCESS_MODE=enforce` on staging. Use `measure` in production to
-serve all cafés and record opens, including those above the limit. Before enabling
-the production limit, clear stale CDN entries for the café API, detail pages, and
-Markdown. Verify that a real ₫10,000 payOS order grants 30 days of access exactly once.
+Detail and media responses use `private, no-store`. Deploy this backend before
+the frontend that reads detail directly. Existing quota cookies and records do
+not affect access to public cafés.
 
 ### PayOS Payments
 
@@ -133,7 +132,7 @@ If the credentials are in a local `.env` file, run
 `node --env-file=.env scripts/register-payos-webhook.cjs https://<backend-host>`.
 Keep `CAFE_DETAIL_ACCESS_MODE=measure` until a real order grants access.
 In `measure` mode, the account whose UUID matches `PAYOS_SMOKE_TEST_USER_ID` is
-the only account subject to the limit and allowed to create a real payment QR code.
+the only account allowed to create a real payment QR code.
 Remove the variable after the test.
 
 | Method | Path | Description |
