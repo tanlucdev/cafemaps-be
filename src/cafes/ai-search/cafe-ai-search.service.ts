@@ -36,7 +36,10 @@ function getPreviousCafeIds(context?: string): string[] {
 function unknownReply(locale: CafeAiSearchDto['locale']) {
   return {
     status: 'chat' as const,
-    message: locale === 'en' ? "I don't know." : 'Mình không biết.',
+    message:
+      locale === 'en'
+        ? 'I don’t have enough information to answer that. If you’re asking about a cafe, tell me its name or neighborhood.'
+        : 'Mình chưa có đủ thông tin để trả lời câu này. Nếu bạn đang hỏi về một quán, gửi mình tên quán hoặc khu vực nhé.',
   };
 }
 

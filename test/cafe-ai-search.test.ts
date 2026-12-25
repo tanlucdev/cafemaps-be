@@ -138,7 +138,8 @@ test('local inference speaks Ollama HTTP without API credentials', async () => {
       ]) {
         assert.deepEqual(await service.search({ query, locale: 'vi' }), {
           status: 'chat',
-          message: 'Mình không biết.',
+          message:
+            'Mình chưa có đủ thông tin để trả lời câu này. Nếu bạn đang hỏi về một quán, gửi mình tên quán hoặc khu vực nhé.',
         });
       }
       assert.deepEqual(await service.search({ query: 'Cold brew là gì?', locale: 'vi' }), {
