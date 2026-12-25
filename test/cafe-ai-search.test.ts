@@ -120,6 +120,35 @@ test('local inference speaks Ollama HTTP without API credentials', async () => {
     assert.equal(workspace.preference, 'rộng rãi');
     assert.deepEqual(workspace.purposes, ['work']);
     assert.equal((await interpretCafeQuery('Quán nào rộng rãi phù hợp làm việc')).action, 'search');
+    assert.equal(
+      (await interpretCafeQuery('Quán đầu tiên mở cửa mấy giờ?', context)).name,
+      'Quán A',
+    );
+    assert.deepEqual(
+      (await interpretCafeQuery('Có quán nào phù hợp học bài không?', context)).purposes,
+      ['study'],
+    );
+    const elsewhere = await interpretCafeQuery(
+      'Còn quán rộng rãi để làm việc ở Quận 1 thì sao?',
+      context,
+    );
+    assert.equal(elsewhere.district, 'Quận 1');
+    assert.equal(elsewhere.place, null);
+    const outlets = await interpretCafeQuery(
+      'Trong mấy quán đó có quán nào có ổ cắm không?',
+      context,
+    );
+    assert.equal(outlets.previousOnly, true);
+    assert.equal(outlets.requiresPowerOutlet, true);
+    const outletBudget = await interpretCafeQuery(
+      'Còn dưới 70k không?',
+      JSON.stringify({ filters: { ...JSON.parse(context).filters, requiresPowerOutlet: true } }),
+    );
+    assert.equal(outletBudget.requiresPowerOutlet, true);
+    assert.match(
+      cafeSearchWhere({ ...outlets, nearby: null }).sql,
+      /unnest/,
+    );
     const refined = await interpretCafeQuery('Còn dưới 70k không?', context);
     assert.equal(refined.district, 'Quận 3');
     assert.equal(refined.priceMin, null);
@@ -143,7 +172,6 @@ test('local inference speaks Ollama HTTP without API credentials', async () => {
       for (const query of [
         'Thời tiết ở TP.HCM thế nào?',
         'Quán thứ hai thì sao?',
-        'Quán nào ở Quận 3 có ổ cắm?',
         'Quán nào mở lúc 23 giờ tối mai?',
         'Ai vô địch World Cup?',
       ]) {

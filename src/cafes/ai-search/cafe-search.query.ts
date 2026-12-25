@@ -23,6 +23,7 @@ export type SearchFilters = {
   purposes: string[];
   nearby: { lat: number; lng: number; radiusKm: number } | null;
   previousCafeIds?: string[];
+  requiresPowerOutlet?: boolean;
 };
 
 export type Candidate = {
@@ -38,6 +39,13 @@ export function cafeSearchWhere(filters: SearchFilters) {
     parts.push(
       Prisma.sql`c.id IN (${Prisma.join(filters.previousCafeIds.map((id) => Prisma.sql`${id}::uuid`))})`,
     );
+  }
+  if (filters.requiresPowerOutlet) {
+    parts.push(Prisma.sql`EXISTS (
+      SELECT 1 FROM unnest(c.amenities || c.amenities_en) AS amenity
+      WHERE translate(lower(trim(amenity)), ${accentCharacters}, ${plainCharacters})
+        IN ('o cam', 'o cam dien', 'power outlet', 'power outlets', 'outlet', 'outlets', 'charging socket', 'charging sockets')
+    )`);
   }
   addCafeListFilters(parts, { openNow });
   // Each explicitly requested label is required. Search both stored languages.

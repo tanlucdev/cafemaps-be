@@ -9,14 +9,14 @@ export function lacksChatData(query: string, context?: string) {
     );
   const cafeSearch = /\b(?:quan|cafes?|coffee shop)\b/.test(text);
   const unsupportedCafeDetails =
-    cafeSearch &&
-    (/\b(?:o cam|power outlets?|charging sockets?)\b/.test(text) ||
+    (cafeSearch || Boolean(context)) &&
+    (/\b(?:khong co o cam|without (?:a )?power outlets?)\b/.test(text) ||
       /\b(?:mo|dong|open|close)\b.{0,28}\b(?:luc\s+\d{1,2}|\d{1,2}\s*(?:gio|h|am|pm)\b|ngay mai|tomorrow)\b/.test(
         text,
       ));
   const needsPreviousTurn =
     !context &&
-    (/\b(?:quan|mon|loai|cach) (?:do|nay|thu (?:nhat|hai|ba|tu|nam|\d+))\b|\b(?:those cafes|that drink|the (?:first|second|third) cafe)\b/.test(
+    (/\b(?:quan|mon|loai|cach) (?:do|nay|dau tien|thu (?:nhat|hai|ba|tu|nam|\d+))\b|\b(?:those cafes|that drink|the (?:first|second|third) cafe)\b/.test(
       text,
     ) ||
       /^(?:con|the con)\s+(?:duoi|tren)\b/.test(text));
@@ -65,14 +65,26 @@ export function canSearchCafeCatalog(query: string, context?: string) {
   }
 }
 
+export function asksForPowerOutlets(query: string) {
+  return /\b(?:o cam|power outlets?|charging sockets?)\b/.test(foldPlace(query));
+}
+
+export function isOutletRefinement(query: string) {
+  return /^(?:(?:con )?co quan nao |quan nao |con )?(?:co )?(?:o cam|power outlets?|charging sockets?)(?: khong)?[?!.]*$/.test(
+    foldPlace(query),
+  );
+}
+
 export function workSetting(query: string) {
   const match = foldPlace(query).match(
-    /^(?:(?:con )?quan nao|co quan nao)\s+(?:(rong rai|thoang mat|yen tinh)\s+)?(?:phu hop |de )?lam viec(?:\s+(?:khong|thi sao))?[?!.]*$/,
+    /^(?:(?:con )?quan(?: nao)?|co quan nao|tim quan)\s+(?:(rong rai|thoang mat|yen tinh)\s+)?(?:phu hop |de )?(lam viec|hoc bai|hoc tap)(?:\s+o quan (\d{1,2}))?(?:\s+(?:khong|thi sao))?[?!.]*$/,
   );
   if (!match) return;
   return {
+    purpose: match[2] === 'lam viec' ? ('work' as const) : ('study' as const),
     preference: { 'rong rai': 'rộng rãi', 'thoang mat': 'thoáng mát', 'yen tinh': 'yên tĩnh' }[
       match[1]
     ],
+    district: match[3] ? `Quận ${match[3]}` : null,
   };
 }

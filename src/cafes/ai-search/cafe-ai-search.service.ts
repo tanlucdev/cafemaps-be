@@ -139,6 +139,7 @@ export class CafeAiSearchService implements OnModuleInit, OnModuleDestroy {
       priceMin: intent.priceMin,
       priceMax: intent.priceMax,
       openNow: intent.openNow,
+      requiresPowerOutlet: intent.requiresPowerOutlet === true,
       vibes: dto.locale === 'vi' ? intent.vibes.map((value) => vibeVi[value]) : intent.vibes,
       purposes:
         dto.locale === 'vi' ? intent.purposes.map((value) => purposeVi[value]) : intent.purposes,
@@ -212,7 +213,7 @@ export class CafeAiSearchService implements OnModuleInit, OnModuleDestroy {
     this.logger.log(
       `${mode} interpret=${interpretMs}ms retrieve=${retrievalMs}ms total=${Math.round(performance.now() - started)}ms`,
     );
-    if (!cafes.length && (intent.name || intent.place)) return unknownReply(dto.locale);
+    if (!cafes.length && intent.name) return unknownReply(dto.locale);
     return { status: 'results' as const, mode, applied, cafes };
   }
 }
