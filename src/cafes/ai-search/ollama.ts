@@ -1,4 +1,10 @@
-import { requestCafeChat, requestCafeEmbeddings } from './inference';
+import { requestCafeChat } from './inference';
+import {
+  foldPlace,
+  namedPlace,
+  previousSearchUsedGps,
+  userLocationRequested,
+} from './ai-search-location';
 
 const vibes = [
   'quiet',
@@ -42,6 +48,7 @@ type ParsedIntent = {
   priceMax: number | null;
   district: string | null;
   name: string | null;
+  place: string | null;
   vibes: (typeof vibes)[number][];
   purposes: (typeof purposes)[number][];
   atmosphereDetails: string | null;
@@ -58,11 +65,11 @@ const properties = {
   priceMax: nullableNumber,
   district: nullableString,
   name: nullableString,
+  place: nullableString,
   vibes: { type: 'array', items: { type: 'string', enum: vibes } },
   purposes: { type: 'array', items: { type: 'string', enum: purposes } },
   atmosphereDetails: nullableString,
 };
-const dimensions = 1024;
 const emptySearch: Omit<ParsedIntent, 'answer'> = {
   action: 'search',
   previousOnly: false,
@@ -73,6 +80,7 @@ const emptySearch: Omit<ParsedIntent, 'answer'> = {
   priceMax: null,
   district: null,
   name: null,
+  place: null,
   vibes: [],
   purposes: [],
   atmosphereDetails: null,
@@ -119,6 +127,7 @@ function resolveCafeFollowUp(query: string, context?: string): string | undefine
         ...emptySearch,
         district: filters.district,
         name: filters.name,
+        place: filters.place ?? null,
         nearMe: filters.nearMe,
         radiusKm: filters.radiusKm,
         openNow: filters.openNow,
@@ -156,7 +165,7 @@ export async function interpretCafeQuery(
                 `UI locale: ${locale}.`,
                 'Use search for requests for recommendations or facts about specific cafes, such as opening hours, location or prices. Use count only if asked how many (bao nhiêu). "Có quán nào" asks for cafe results. Use clarify only when a specific catalog request cannot be understood. For these three actions omit answer.',
                 'Set previousOnly true only when asked to filter the earlier results, e.g. trong mấy quán đó or among those cafes. Else set it to false.',
-                'Near me or gần tôi sets nearMe true even if no location was provided. An explicitly requested radius sets radiusKm in km. Do not infer radius, area, price, hours, or cafe names.',
+                'Set nearMe only for the user’s current position (gần tôi, quanh đây, near me). A named street or landmark (gần Điện Biên Phủ) goes in place and nearMe is false. An administrative district or ward goes in district. An explicitly requested radius sets radiusKm in km.',
                 'Convert explicit amounts to VND; dưới 70k sets only priceMax 70000. An explicit district or ward goes in district. An explicit cafe name goes in name. Đang mở cửa sets openNow true.',
                 'vibes and purposes require explicit requests for those labels, never inferred from other preferences. First extract all subjective details into atmosphereDetails verbatim, for example nắng chiều, nhiều cây, bàn cạnh cửa sổ, or hợp ngồi đọc sách. These are not vibes or purposes enums. Atmosphere details is null only if none were mentioned. Do not silently drop an unsupported mandatory condition.',
                 context
@@ -254,6 +263,28 @@ export async function interpretCafeQuery(
     throw new Error('Invalid cafe search intent');
   }
   const { atmosphereDetails, ...filters } = intent;
+  const explicitPlace = namedPlace(query);
+  const requestedGps = userLocationRequested(query);
+  const modelPlace = typeof filters.place === 'string' ? filters.place : null;
+  const samePlace = (value: string | null) =>
+    value && explicitPlace && foldPlace(value) === foldPlace(explicitPlace);
+  const place = explicitPlace
+    ? ([modelPlace, filters.district, filters.name].find(samePlace) ?? explicitPlace)
+    : requestedGps
+      ? null
+      : modelPlace;
+  if (place && typeof place === 'string' && place.trim().length <= 120) {
+    const administrative = /^(?:quan|phuong|huyen|district|ward)\s+\S/u.test(foldPlace(place));
+    if (administrative || foldPlace(filters.district ?? '') === foldPlace(place)) {
+      filters.district = administrative ? (filters.district ?? place) : null;
+    }
+    filters.place = administrative ? null : place.trim();
+    if (!administrative && foldPlace(filters.name ?? '') === foldPlace(place)) filters.name = null;
+    filters.nearMe = false;
+  } else {
+    filters.place = null;
+    filters.nearMe = requestedGps || (filters.nearMe && previousSearchUsedGps(context));
+  }
   const label = atmosphereDetails?.trim().toLowerCase();
   // A standalone known label belongs in the filters even if the model puts it in atmosphereDetails.
   const vibe = vibes.find((value) => value === label || vibeVi[value] === label);
@@ -261,26 +292,4 @@ export async function interpretCafeQuery(
   if (vibe && !filters.vibes.includes(vibe)) filters.vibes.push(vibe);
   if (purpose && !filters.purposes.includes(purpose)) filters.purposes.push(purpose);
   return { ...filters, preference: vibe || purpose ? null : atmosphereDetails };
-}
-
-export async function embedCafeText(input: string[], timeout = 2500) {
-  const embeddings = await requestCafeEmbeddings(input, timeout);
-  if (
-    !Array.isArray(embeddings) ||
-    embeddings.length !== input.length ||
-    !embeddings.every(
-      (embedding) =>
-        Array.isArray(embedding) &&
-        embedding.length === dimensions &&
-        embedding.every(Number.isFinite) &&
-        embedding.some((value) => value !== 0),
-    )
-  )
-    throw new Error('Invalid cafe embeddings');
-  return embeddings;
-}
-export async function embedCafePreference(preference: string) {
-  const query = `Instruct: Given a cafe visitor's preferences, retrieve relevant cafe profiles.\nQuery: ${preference}`;
-  const [vector] = await embedCafeText([query]);
-  return vector;
 }

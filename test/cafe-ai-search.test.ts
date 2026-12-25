@@ -48,7 +48,8 @@ test('semantic search ranks beyond the first five and keeps unindexed cafes as f
 
 test('local inference speaks Ollama HTTP without API credentials', async () => {
   const { createServer } = await import('node:http');
-  const { embedCafePreference, interpretCafeQuery } = await import('../src/cafes/ai-search/ollama');
+  const { interpretCafeQuery } = await import('../src/cafes/ai-search/ollama');
+  const { embedCafePreference } = await import('../src/cafes/ai-search/embeddings');
   const seen: { url: string | undefined; authorization: string | undefined; body: any }[] = [];
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
@@ -56,6 +57,7 @@ test('local inference speaks Ollama HTTP without API credentials', async () => {
     const body = JSON.parse(Buffer.concat(chunks).toString());
     seen.push({ url: req.url, authorization: req.headers.authorization, body });
     res.setHeader('Content-Type', 'application/json');
+    const street = body.messages?.at(-1)?.content?.includes('điẹn biên phủ');
     const chat = body.messages?.at(-1)?.content === 'Cold brew là gì?';
     const intent = {
       action: chat ? 'chat' : 'search',
@@ -66,8 +68,9 @@ test('local inference speaks Ollama HTTP without API credentials', async () => {
       radiusKm: null,
       priceMin: 50_000,
       priceMax: 100_000,
-      district: null,
+      district: street ? 'Điện Biên Phủ' : null,
       name: null,
+      place: null,
       vibes: [],
       purposes: [],
       atmosphereDetails: 'yên tĩnh',
@@ -132,6 +135,17 @@ test('local inference speaks Ollama HTTP without API credentials', async () => {
       if (previousEnabled === undefined) delete process.env.CAFE_AI_SEARCH_ENABLED;
       else process.env.CAFE_AI_SEARCH_ENABLED = previousEnabled;
     }
+    const street = await interpretCafeQuery('có quán nào gần điẹn biên phủ không');
+    assert.equal(street.nearMe, false);
+    assert.equal(street.district, null);
+    assert.equal(street.place, 'Điện Biên Phủ');
+    const streetWhere = cafeSearchWhere({
+      ...street,
+      nearby: null,
+    });
+    assert.match(streetWhere.sql, /translate\(lower\(coalesce\(c\.address/);
+    assert(streetWhere.values.includes('dien bien phu'));
+    assert.doesNotMatch(streetWhere.sql, /ST_DWithin/);
     const vector = await embedCafePreference('quán có nắng chiều');
     assert.equal(vector.length, 1024);
     assert.deepEqual(
@@ -139,11 +153,12 @@ test('local inference speaks Ollama HTTP without API credentials', async () => {
       [
         ['/api/chat', undefined],
         ['/api/chat', undefined],
+        ['/api/chat', undefined],
         ['/api/embed', undefined],
       ],
     );
     assert.equal(seen[0].body.stream, false);
-    assert.match(seen[2].body.input[0], /Query: quán có nắng chiều/);
+    assert.match(seen[3].body.input[0], /Query: quán có nắng chiều/);
   } finally {
     if (previousUrl === undefined) delete process.env.CAFE_AI_OLLAMA_URL;
     else process.env.CAFE_AI_OLLAMA_URL = previousUrl;
@@ -153,7 +168,8 @@ test('local inference speaks Ollama HTTP without API credentials', async () => {
 });
 
 test('Workers AI uses hosted inference and stops retrying after the Free allowance is exhausted', async (t) => {
-  const { interpretCafeQuery, embedCafeText } = await import('../src/cafes/ai-search/ollama');
+  const { interpretCafeQuery } = await import('../src/cafes/ai-search/ollama');
+  const { embedCafeText } = await import('../src/cafes/ai-search/embeddings');
   const { getEmbeddingModel, AiQuotaExhaustedError } =
     await import('../src/cafes/ai-search/inference');
   const env = {

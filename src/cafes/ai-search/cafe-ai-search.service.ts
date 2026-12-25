@@ -15,7 +15,8 @@ import { cafeListSelect } from '../cafes.helpers';
 import type { CafeAiSearchDto } from './cafe-ai-search.dto';
 import { candidateQuery, cafeSearchWhere, Candidate, rankCafes } from './cafe-search.query';
 import { CafeSearchCatalog } from './cafe-search-catalog';
-import { embedCafePreference, interpretCafeQuery, purposeVi, vibeVi } from './ollama';
+import { interpretCafeQuery, purposeVi, vibeVi } from './ollama';
+import { embedCafePreference } from './embeddings';
 import { syncCafeSearchEmbeddings } from './sync-embeddings';
 import { AiQuotaExhaustedError, getEmbeddingModel, isWorkersAi } from './inference';
 
@@ -116,6 +117,7 @@ export class CafeAiSearchService implements OnModuleInit, OnModuleDestroy {
     const applied = {
       district: intent.district,
       name: intent.name,
+      place: intent.place,
       radiusKm,
       priceMin: intent.priceMin,
       priceMax: intent.priceMax,

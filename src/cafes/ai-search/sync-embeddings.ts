@@ -1,7 +1,7 @@
 import type { PrismaClient } from '@prisma/client';
 import type { CafeSearchCatalog } from './cafe-search-catalog';
 import { profileText, publicCafeSql } from './cafe-search.query';
-import { embedCafeText } from './ollama';
+import { embedCafeText } from './embeddings';
 import { getEmbeddingModel } from './inference';
 
 const batchSize = 8;

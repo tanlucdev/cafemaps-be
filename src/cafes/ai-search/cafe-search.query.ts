@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { addCafeListFilters, cafeRadiusFilter } from '../cafe-list-filters.query';
+import { accentCharacters, foldPlace, plainCharacters } from './ai-search-location';
 
 export const publicCafeSql = Prisma.sql`c.is_published AND NOT c.is_hidden`;
 export const profileText = Prisma.sql`left(concat_ws(E'\\n',
@@ -14,6 +15,7 @@ export const profileText = Prisma.sql`left(concat_ws(E'\\n',
 export type SearchFilters = {
   district: string | null;
   name: string | null;
+  place?: string | null;
   priceMin: number | null;
   priceMax: number | null;
   openNow: boolean;
@@ -50,6 +52,13 @@ export function cafeSearchWhere(filters: SearchFilters) {
     parts.push(Prisma.sql`(
       lower(c.district) = lower(${district}) OR lower(c.district_en) = lower(${district})
       OR lower(c.district_legacy) = lower(${district})
+    )`);
+  }
+  if (filters.place) {
+    const place = foldPlace(filters.place);
+    parts.push(Prisma.sql`(
+      strpos(translate(lower(coalesce(c.address, '')), ${accentCharacters}, ${plainCharacters}), ${place}) > 0
+      OR strpos(translate(lower(coalesce(c.address_en, '')), ${accentCharacters}, ${plainCharacters}), ${place}) > 0
     )`);
   }
   if (name) {
