@@ -39,14 +39,13 @@ test(
       return result;
     }
 
-    async function create(label: string, provinceCode?: string, isPublished = true) {
+    async function create(label: string, provinceCode?: string, isPublished = true, hasPin = true) {
       return request('/admin/cafes', 201, 'POST', {
         name: `${run}-${label}`,
         slug: `${run}-${label}`,
         provinceCode,
         isPublished,
-        lat: 10.77,
-        lng: 106.69,
+        ...(hasPin && { lat: 10.77, lng: 106.69 }),
       });
     }
 
@@ -62,9 +61,13 @@ test(
       const danang = await create('danang', '48');
       const hcm = await create('hcm', '79');
       const unassigned = await create('unassigned');
+      const unassignedWithoutPin = await create('unassigned-no-pin', undefined, true, false);
       const draft = await create('draft', '01', false);
       const hidden = await create('hidden', '01');
       await prisma.cafe.update({ where: { id: hidden.id }, data: { isHidden: true } });
+      await create('unassigned-draft', undefined, false);
+      const hiddenUnassigned = await create('unassigned-hidden');
+      await prisma.cafe.update({ where: { id: hiddenUnassigned.id }, data: { isHidden: true } });
 
       const query = `search=${run}&limit=1`;
       const hanoiIds = [hanoi.id, hanoi2.id].sort();
@@ -75,8 +78,18 @@ test(
         assert.equal(next.meta.totalPages, 2);
         assert.deepEqual([first.data[0].id, next.data[0].id].sort(), hanoiIds);
       }
-      assert.equal((await request(`/cafes?${query}`)).meta.total, 5);
-      assert.equal((await request(`/cafes?${query}&provinceCode=79`)).data[0].id, hcm.id);
+      const publicWithPins = [hanoi.id, hanoi2.id, danang.id, hcm.id, unassigned.id].sort();
+      assert.equal((await request(`/cafes?${query}`)).meta.total, 6);
+      for (const sort of ['popular', 'rating', 'newest']) {
+        const allCities = await request(`/cafes?search=${run}&limit=10&sort=${sort}`);
+        assert.deepEqual(
+          allCities.data.map(({ id }) => id).sort(),
+          [...publicWithPins, unassignedWithoutPin.id].sort(),
+        );
+        const hcmOnly = await request(`/cafes?${query}&sort=${sort}&provinceCode=79`);
+        assert.equal(hcmOnly.meta.total, 1);
+        assert.equal(hcmOnly.data[0].id, hcm.id);
+      }
       assert.equal((await request(`/cafes?${query}&provinceCode=48`)).data[0].id, danang.id);
 
       const adminPage = await request(`/admin/cafes?${query}&provinceCode=01`);
@@ -95,7 +108,14 @@ test(
       assert.deepEqual([pinPage.data[0].id, pinNext.data[0].id], hanoiIds);
       assert.equal(pinNext.nextCursor, null);
       const allPins = await request(viewport.replace('limit=1', 'limit=10'));
-      assert.ok(allPins.data.some(({ id }) => id === unassigned.id));
+      assert.deepEqual(allPins.data.map(({ id }) => id).sort(), publicWithPins);
+      const hcmPins = await request(`${viewport}&provinceCode=79`);
+      assert.deepEqual(hcmPins.data.map(({ id }) => id), [hcm.id]);
+
+      const nearbyAll = await request(
+        `/cafes/nearby/discovery?search=${run}&limit=10&lat=10.77&lng=106.69&distanceMode=straight`,
+      );
+      assert.deepEqual(nearbyAll.data.map(({ id }) => id).sort(), publicWithPins);
 
       const nearby = await request(
         `/cafes/nearby/discovery?${query}&lat=10.77&lng=106.69&distanceMode=straight&provinceCode=01`,
@@ -115,6 +135,8 @@ test(
         '01',
       );
       await request(detail, 400, 'PATCH', { provinceCode: 79 });
+      // The single-province API leaves child geography fields to the geography API.
+      await request(detail, 400, 'PATCH', { provinceCode: '79', wardSlug: null });
       assert.equal(
         (await request(detail, 200, 'PATCH', { provinceCode: '48' })).provinceCode,
         '48',
