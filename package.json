@@ -23,6 +23,7 @@
     "migrate:images:apply": "ts-node scripts/migrate-images-to-cloudinary.ts --mode=apply --write-db",
     "migrate:images:rollback": "ts-node scripts/migrate-images-to-cloudinary.ts --mode=rollback --write-db",
     "payos:register-webhook": "node scripts/register-payos-webhook.cjs",
+    "cafes:ai:index": "ts-node scripts/sync-cafe-search-embeddings.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:studio": "prisma studio",

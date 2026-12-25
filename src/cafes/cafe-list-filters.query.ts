@@ -2,7 +2,21 @@ import { Prisma } from '@prisma/client';
 import { getVietnamTimeAsDate } from './cafes.helpers';
 import type { CafeFilterDto } from './dto/cafe-filter.dto';
 
-export function addCafeListFilters(parts: Prisma.Sql[], filter: CafeFilterDto) {
+export function addCafeListFilters(
+  parts: Prisma.Sql[],
+  filter: Pick<
+    CafeFilterDto,
+    | 'districts'
+    | 'district'
+    | 'search'
+    | 'vibes'
+    | 'purposes'
+    | 'tags'
+    | 'priceRange'
+    | 'hours'
+    | 'openNow'
+  >,
+) {
   const districts = filter.districts?.length
     ? filter.districts
     : filter.district

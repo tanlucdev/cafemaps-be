@@ -1,0 +1,17 @@
+$kind: http-request
+name: Ask for location before nearby search
+order: 2000
+method: POST
+url: '{{base_url}}/cafes/ai-search'
+body:
+  type: json
+  content: |-
+    {"query":"Quán nào gần tôi?","locale":"vi"}
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Nearby search needs coordinates', () => {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json().status).to.equal('needs_location');
+      });

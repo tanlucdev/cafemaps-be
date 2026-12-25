@@ -1,0 +1,25 @@
+$kind: http-request
+name: Search for quiet cafes near a location within budget
+method: POST
+url: '{{base_url}}/cafes/ai-search'
+body:
+  type: json
+  content: |-
+    {"query":"Có quán nào gần tôi, giá nước 50-100k, yên tĩnh?","locale":"vi","latitude":10.7769,"longitude":106.7009}
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Results keep the requested price and location', () => {
+        pm.response.to.have.status(200);
+        const body = pm.response.json();
+        pm.expect(body.status).to.equal('results');
+        pm.expect(body.applied).to.include({radiusKm: 2, priceMin: 50000, priceMax: 100000});
+        pm.expect(body.cafes.length).to.be.at.most(5);
+        for (const cafe of body.cafes) {
+          pm.expect(cafe.priceMin).to.be.at.least(50000);
+          pm.expect(cafe.priceMax).to.be.at.most(100000);
+          pm.expect(cafe.distanceKm).to.be.at.most(2);
+          pm.expect(cafe.distanceMode).to.equal('straight');
+        }
+      });

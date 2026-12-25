@@ -1,0 +1,111 @@
+import { Prisma } from '@prisma/client';
+import { addCafeListFilters, cafeRadiusFilter } from '../cafe-list-filters.query';
+
+export const publicCafeSql = Prisma.sql`c.is_published AND NOT c.is_hidden`;
+export const profileText = Prisma.sql`left(concat_ws(E'\\n',
+  nullif(c.one_liner, ''), nullif(c.one_liner_en, ''),
+  nullif(c.description, ''), nullif(c.description_en, ''),
+  array_to_string(c.vibes || c.vibes_en, ', '),
+  array_to_string(c.purposes || c.purposes_en, ', '),
+  array_to_string(c.amenities || c.amenities_en, ', '),
+  array_to_string(c.tags || c.tags_en, ', ')
+), 6000)`;
+
+export type SearchFilters = {
+  district: string | null;
+  name: string | null;
+  priceMin: number | null;
+  priceMax: number | null;
+  openNow: boolean;
+  vibes: string[];
+  purposes: string[];
+  nearby: { lat: number; lng: number; radiusKm: number } | null;
+  previousCafeIds?: string[];
+};
+
+export type Candidate = {
+  id: string;
+  distanceKm: number | null;
+  embedding: number[] | null;
+};
+
+export function cafeSearchWhere(filters: SearchFilters) {
+  const { district, name, priceMin, priceMax, openNow, vibes, purposes, nearby } = filters;
+  const parts = [publicCafeSql];
+  if (filters.previousCafeIds?.length) {
+    parts.push(
+      Prisma.sql`c.id IN (${Prisma.join(filters.previousCafeIds.map((id) => Prisma.sql`${id}::uuid`))})`,
+    );
+  }
+  addCafeListFilters(parts, { openNow });
+  // Each explicitly requested label is required. Search both stored languages.
+  for (const vibe of vibes) addCafeListFilters(parts, { vibes: vibe.split('|') });
+  for (const purpose of purposes) addCafeListFilters(parts, { purposes: purpose.split('|') });
+  if (nearby)
+    parts.push(
+      Prisma.sql`c.location IS NOT NULL`,
+      cafeRadiusFilter(nearby.lat, nearby.lng, nearby.radiusKm),
+    );
+  if (district) {
+    parts.push(Prisma.sql`(
+      lower(c.district) = lower(${district}) OR lower(c.district_en) = lower(${district})
+      OR lower(c.district_legacy) = lower(${district})
+    )`);
+  }
+  if (name) {
+    parts.push(Prisma.sql`(
+      strpos(lower(c.name), lower(${name})) > 0 OR strpos(lower(c.name_en), lower(${name})) > 0
+    )`);
+  }
+  if (priceMin !== null) parts.push(Prisma.sql`c.price_min >= ${priceMin}`);
+  if (priceMax !== null) parts.push(Prisma.sql`c.price_max <= ${priceMax}`);
+  return Prisma.join(parts, ' AND ');
+}
+
+export function candidateQuery(
+  where: Prisma.Sql,
+  nearby: SearchFilters['nearby'],
+  semantic: boolean,
+) {
+  const distance = nearby
+    ? Prisma.sql`ST_Distance(c.location,
+        ST_SetSRID(ST_MakePoint(${nearby.lng}, ${nearby.lat}), 4326)::geography
+      ) / 1000`
+    : Prisma.sql`NULL::double precision`;
+
+  return Prisma.sql`
+    SELECT c.id, ${distance} AS "distanceKm", ${semantic ? profileText : Prisma.sql`NULL::text`} AS source
+    FROM cafes c
+    WHERE ${where}
+    ORDER BY "distanceKm" ASC NULLS LAST, c.view_count DESC, c.id ASC
+    ${semantic ? Prisma.empty : Prisma.sql`LIMIT 5`}
+  `;
+}
+
+function cosine(a: number[], b: number[]) {
+  if (a.length !== b.length) return -Infinity;
+  let dot = 0;
+  let a2 = 0;
+  let b2 = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot += a[i] * b[i];
+    a2 += a[i] ** 2;
+    b2 += b[i] ** 2;
+  }
+  return a2 && b2 ? dot / Math.sqrt(a2 * b2) : -Infinity;
+}
+
+export function rankCafes(candidates: Candidate[], query: number[] | null) {
+  const ranked = query
+    ? candidates
+        .map((cafe) => ({
+          cafe,
+          score: cafe.embedding ? cosine(query, cafe.embedding) : -Infinity,
+        }))
+        .sort((a, b) => b.score - a.score)
+    : [];
+  return {
+    semantic: ranked.some(({ score }) => Number.isFinite(score)),
+    candidates: (ranked.length ? ranked.map(({ cafe }) => cafe) : candidates).slice(0, 5),
+  };
+}

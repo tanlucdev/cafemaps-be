@@ -139,6 +139,15 @@ model Cafe {
   @@map("cafes")
 }
 
+model CafeSearchEmbedding {
+  cafeId    String  @id @map("cafe_id") @db.Uuid
+  model     String
+  source    String
+  embedding Float[]
+
+  @@map("cafe_search_embeddings")
+}
+
 model Chain {
   id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name          String
