@@ -58,7 +58,8 @@ test('local inference speaks Ollama HTTP without API credentials', async () => {
     seen.push({ url: req.url, authorization: req.headers.authorization, body });
     res.setHeader('Content-Type', 'application/json');
     const street = body.messages?.at(-1)?.content?.includes('điẹn biên phủ');
-    const chat = body.messages?.at(-1)?.content === 'Cold brew là gì?';
+    const text = body.messages?.at(-1)?.content;
+    const chat = text === 'Cold brew là gì?' || text === 'Ai vô địch World Cup?';
     const intent = {
       action: chat ? 'chat' : 'search',
       answer: chat ? 'Cold brew là cà phê được ngâm chiết xuất bằng nước lạnh.' : null,
@@ -91,6 +92,7 @@ test('local inference speaks Ollama HTTP without API credentials', async () => {
   try {
     const intent = await interpretCafeQuery('Quán gần tôi, giá 50–100k, yên tĩnh');
     assert.equal(intent.priceMin, 50_000);
+    assert.equal((await interpretCafeQuery('CafeMaps có bao nhiêu quán cà phê?')).action, 'count');
     assert.deepEqual(intent.vibes, ['quiet']);
     assert.equal(intent.preference, null);
     const context = JSON.stringify({
@@ -127,6 +129,18 @@ test('local inference speaks Ollama HTTP without API credentials', async () => {
       const service = new CafeAiSearchService(
         {} as ConstructorParameters<typeof CafeAiSearchService>[0],
       );
+      for (const query of [
+        'Thời tiết ở TP.HCM thế nào?',
+        'Quán thứ hai thì sao?',
+        'Quán nào ở Quận 3 có ổ cắm?',
+        'Quán nào mở lúc 23 giờ tối mai?',
+        'Ai vô địch World Cup?',
+      ]) {
+        assert.deepEqual(await service.search({ query, locale: 'vi' }), {
+          status: 'chat',
+          message: 'Mình không biết.',
+        });
+      }
       assert.deepEqual(await service.search({ query: 'Cold brew là gì?', locale: 'vi' }), {
         status: 'chat',
         message: 'Cold brew là cà phê được ngâm chiết xuất bằng nước lạnh.',
@@ -154,11 +168,12 @@ test('local inference speaks Ollama HTTP without API credentials', async () => {
         ['/api/chat', undefined],
         ['/api/chat', undefined],
         ['/api/chat', undefined],
+        ['/api/chat', undefined],
         ['/api/embed', undefined],
       ],
     );
     assert.equal(seen[0].body.stream, false);
-    assert.match(seen[3].body.input[0], /Query: quán có nắng chiều/);
+    assert.match(seen[4].body.input[0], /Query: quán có nắng chiều/);
   } finally {
     if (previousUrl === undefined) delete process.env.CAFE_AI_OLLAMA_URL;
     else process.env.CAFE_AI_OLLAMA_URL = previousUrl;

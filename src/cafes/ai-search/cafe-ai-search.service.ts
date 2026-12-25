@@ -18,6 +18,7 @@ import { CafeSearchCatalog } from './cafe-search-catalog';
 import { interpretCafeQuery, purposeVi, vibeVi } from './ollama';
 import { embedCafePreference } from './embeddings';
 import { syncCafeSearchEmbeddings } from './sync-embeddings';
+import { canAnswerCoffeeChat, canSearchCafeCatalog, lacksChatData } from './chat-scope';
 import { AiQuotaExhaustedError, getEmbeddingModel, isWorkersAi } from './inference';
 
 function getPreviousCafeIds(context?: string): string[] {
@@ -30,6 +31,13 @@ function getPreviousCafeIds(context?: string): string[] {
   } catch {
     return [];
   }
+}
+
+function unknownReply(locale: CafeAiSearchDto['locale']) {
+  return {
+    status: 'chat' as const,
+    message: locale === 'en' ? "I don't know." : 'Mình không biết.',
+  };
 }
 
 @Injectable()
@@ -78,6 +86,8 @@ export class CafeAiSearchService implements OnModuleInit, OnModuleDestroy {
     }
     this.starts.push(started);
 
+    if (lacksChatData(dto.query, dto.context)) return unknownReply(dto.locale);
+
     const intent = await interpretCafeQuery(dto.query, dto.context, dto.locale).catch(
       (error: unknown) => {
         if (error instanceof AiQuotaExhaustedError) {
@@ -91,15 +101,19 @@ export class CafeAiSearchService implements OnModuleInit, OnModuleDestroy {
     );
     const interpretMs = Math.round(performance.now() - started);
     if (intent.action === 'chat') {
+      if (!canAnswerCoffeeChat(dto.query, dto.context)) return unknownReply(dto.locale);
       this.logger.log(`chat total=${interpretMs}ms`);
       return { status: 'chat' as const, message: intent.answer! };
     }
 
+    if (!intent.name && !canSearchCafeCatalog(dto.query, dto.context))
+      return unknownReply(dto.locale);
+
     const previousCafeIds = intent.previousOnly ? getPreviousCafeIds(dto.context) : undefined;
-    if (previousCafeIds?.length === 0) return { status: 'clarify' as const };
+    if (previousCafeIds?.length === 0) return unknownReply(dto.locale);
 
     if (intent.action === 'clarify' || (intent.action === 'count' && intent.preference)) {
-      return { status: 'clarify' as const };
+      return unknownReply(dto.locale);
     }
 
     const radiusKm = intent.nearMe ? (dto.radiusKm ?? intent.radiusKm ?? 2) : null;
@@ -195,6 +209,7 @@ export class CafeAiSearchService implements OnModuleInit, OnModuleDestroy {
     this.logger.log(
       `${mode} interpret=${interpretMs}ms retrieve=${retrievalMs}ms total=${Math.round(performance.now() - started)}ms`,
     );
+    if (!cafes.length && (intent.name || intent.place)) return unknownReply(dto.locale);
     return { status: 'results' as const, mode, applied, cafes };
   }
 }
