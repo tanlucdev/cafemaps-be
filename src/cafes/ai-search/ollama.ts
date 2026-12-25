@@ -1,12 +1,7 @@
 import { requestCafeChat } from './inference';
 import { asksForPowerOutlets, isOutletRefinement, workSetting } from './chat-scope';
 import { cafeChatSchema } from './cafe-chat-schema';
-import {
-  foldPlace,
-  namedPlace,
-  previousSearchUsedGps,
-  userLocationRequested,
-} from './ai-search-location';
+import { foldPlace, resolveSearchLocation, simpleAddressQuery, streetSearchRadius } from './ai-search-location';
 const vibes = [
   'quiet',
   'lively',
@@ -54,6 +49,8 @@ type ParsedIntent = {
   purposes: (typeof purposes)[number][];
   atmosphereDetails: string | null;
   requiresPowerOutlet?: boolean;
+  city?: string | null;
+  streetRadiusKm?: number | null;
 };
 const nullableString = { type: ['string', 'null'] };
 const nullableNumber = { type: ['number', 'null'] };
@@ -144,6 +141,8 @@ function resolveSimpleCafeQuery(query: string, context?: string): string | undef
         district: work?.district ?? filters.district,
         name: work ? null : filters.name,
         place: work?.district ? null : (filters.place ?? null),
+        city: work?.district ? null : filters.city,
+        streetRadiusKm: work?.district ? null : filters.streetRadiusKm,
         nearMe: work?.district ? false : filters.nearMe,
         radiusKm: work?.district ? null : filters.radiusKm,
         openNow: filters.openNow,
@@ -173,6 +172,16 @@ export async function interpretCafeQuery(
   context?: string,
   locale: 'vi' | 'en' = 'vi',
 ): Promise<Omit<ParsedIntent, 'atmosphereDetails'> & { preference: string | null }> {
+  const address = simpleAddressQuery(query);
+  if (address) {
+    const { street, ...location } = address;
+    return {
+      ...emptySearch,
+      ...location,
+      streetRadiusKm: street ? (streetSearchRadius(query) ?? 0.5) : null,
+      preference: null,
+    };
+  }
   const followUp = resolveSimpleCafeQuery(query, context);
   const result =
     followUp === undefined
@@ -264,28 +273,8 @@ export async function interpretCafeQuery(
   ) {
     throw new Error('Invalid cafe search intent');
   }
-  const { atmosphereDetails, requiresPowerOutlet, ...filters } = intent;
-  const explicitPlace = namedPlace(query);
-  const requestedGps = userLocationRequested(query);
-  const samePlace = (value: string | null) =>
-    typeof value === 'string' && explicitPlace && foldPlace(value) === foldPlace(explicitPlace);
-  const place = explicitPlace
-    ? ([filters.place, filters.district, filters.name].find(samePlace) ?? explicitPlace)
-    : requestedGps
-      ? null
-      : filters.place;
-  if (place && typeof place === 'string' && place.trim().length <= 120) {
-    const administrative = /^(?:quan|phuong|huyen|district|ward)\s+\S/u.test(foldPlace(place));
-    if (administrative || foldPlace(filters.district ?? '') === foldPlace(place)) {
-      filters.district = administrative ? (filters.district ?? place) : null;
-    }
-    filters.place = administrative ? null : place.trim();
-    if (!administrative && foldPlace(filters.name ?? '') === foldPlace(place)) filters.name = null;
-    filters.nearMe = false;
-  } else {
-    filters.place = null;
-    filters.nearMe = requestedGps || (filters.nearMe && previousSearchUsedGps(context));
-  }
+  const { atmosphereDetails, requiresPowerOutlet, city, streetRadiusKm, ...filters } = intent;
+  resolveSearchLocation(query, context, filters);
   const label = atmosphereDetails?.trim().toLowerCase();
   // A standalone known label belongs in the filters even if the model puts it in atmosphereDetails.
   const vibe = vibes.find((value) => value === label || vibeVi[value] === label);
@@ -294,6 +283,12 @@ export async function interpretCafeQuery(
   if (purpose && !filters.purposes.includes(purpose)) filters.purposes.push(purpose);
   return {
     ...filters,
+    streetRadiusKm: filters.place && /\b(?:gan|quanh|near|around) (?:duong|pho|street)\b/.test(foldPlace(query))
+      ? (streetSearchRadius(query) ?? 0.5)
+      : followUp && filters.place && typeof streetRadiusKm === 'number' && streetRadiusKm >= 0.1 && streetRadiusKm <= 50
+        ? streetRadiusKm
+        : null,
+    city: followUp && city === 'Hồ Chí Minh' ? city : null,
     preference: vibe || purpose ? null : atmosphereDetails,
     requiresPowerOutlet: (!!followUp && requiresPowerOutlet === true) || asksForPowerOutlets(query),
   };

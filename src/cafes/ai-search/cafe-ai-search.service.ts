@@ -17,6 +17,7 @@ import { candidateQuery, cafeSearchWhere, Candidate, rankCafes } from './cafe-se
 import { CafeSearchCatalog } from './cafe-search-catalog';
 import { interpretCafeQuery, purposeVi, vibeVi } from './ollama';
 import { embedCafePreference } from './embeddings';
+import { lookupStreet } from './street-geocoding';
 import { syncCafeSearchEmbeddings } from './sync-embeddings';
 import { canAnswerCoffeeChat, canSearchCafeCatalog, lacksChatData } from './chat-scope';
 import { AiQuotaExhaustedError, getEmbeddingModel, isWorkersAi } from './inference';
@@ -124,8 +125,14 @@ export class CafeAiSearchService implements OnModuleInit, OnModuleDestroy {
       return { status: 'needs_location' as const };
     }
     const nearby = radiusKm !== null ? { lat: dto.latitude!, lng: dto.longitude!, radiusKm } : null;
+    const streetRadiusKm = intent.streetRadiusKm ?? null;
+    const geometry = intent.place && streetRadiusKm !== null ? await lookupStreet(intent.place) : null;
+    const streetNearby = geometry && streetRadiusKm !== null ? { geometry, radiusKm: streetRadiusKm } : null;
     const where = cafeSearchWhere({
       ...intent,
+      place: streetNearby ? null : intent.place,
+      city: streetNearby ? null : intent.city,
+      streetNearby,
       vibes: intent.vibes.map((value) => `${value}|${vibeVi[value]}`),
       purposes: intent.purposes.map((value) => `${value}|${purposeVi[value]}`),
       nearby,
@@ -135,6 +142,9 @@ export class CafeAiSearchService implements OnModuleInit, OnModuleDestroy {
       district: intent.district,
       name: intent.name,
       place: intent.place,
+      city: intent.city,
+      streetRadiusKm,
+      streetLookup: streetNearby ? ('osm' as const) : streetRadiusKm !== null ? ('address' as const) : null,
       radiusKm,
       priceMin: intent.priceMin,
       priceMax: intent.priceMax,
@@ -162,7 +172,7 @@ export class CafeAiSearchService implements OnModuleInit, OnModuleDestroy {
     const retrievalStarted = performance.now();
     const results = this.catalog.read((db) =>
       db.$queryRaw<(Omit<Candidate, 'embedding'> & { source: string | null })[]>(
-        candidateQuery(where, nearby, Boolean(preference)),
+        candidateQuery(where, nearby, Boolean(preference), streetNearby),
       ),
     );
     const vector = preference ? embedCafePreference(preference).catch(() => null) : null;

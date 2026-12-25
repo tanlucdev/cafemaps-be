@@ -1,4 +1,4 @@
-import { foldPlace } from './ai-search-location';
+import { foldPlace, simpleAddressQuery } from './ai-search-location';
 
 export function lacksChatData(query: string, context?: string) {
   const text = foldPlace(query);
@@ -57,6 +57,7 @@ export function canSearchCafeCatalog(query: string, context?: string) {
     )
   )
     return true;
+  if (simpleAddressQuery(query)) return true;
   if (!context) return false;
   try {
     return !!JSON.parse(context)?.filters;

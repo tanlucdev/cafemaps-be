@@ -16,12 +16,14 @@ export type SearchFilters = {
   district: string | null;
   name: string | null;
   place?: string | null;
+  city?: string | null;
   priceMin: number | null;
   priceMax: number | null;
   openNow: boolean;
   vibes: string[];
   purposes: string[];
   nearby: { lat: number; lng: number; radiusKm: number } | null;
+  streetNearby?: { geometry: string; radiusKm: number } | null;
   previousCafeIds?: string[];
   requiresPowerOutlet?: boolean;
 };
@@ -56,6 +58,10 @@ export function cafeSearchWhere(filters: SearchFilters) {
       Prisma.sql`c.location IS NOT NULL`,
       cafeRadiusFilter(nearby.lat, nearby.lng, nearby.radiusKm),
     );
+  if (filters.streetNearby)
+    parts.push(Prisma.sql`c.location IS NOT NULL AND ST_DWithin(
+      c.location, ${streetGeography(filters.streetNearby.geometry)}, ${filters.streetNearby.radiusKm * 1000}
+    )`);
   if (district) {
     parts.push(Prisma.sql`(
       lower(c.district) = lower(${district}) OR lower(c.district_en) = lower(${district})
@@ -64,10 +70,21 @@ export function cafeSearchWhere(filters: SearchFilters) {
   }
   if (filters.place) {
     const place = foldPlace(filters.place);
-    parts.push(Prisma.sql`(
-      strpos(translate(lower(coalesce(c.address, '')), ${accentCharacters}, ${plainCharacters}), ${place}) > 0
-      OR strpos(translate(lower(coalesce(c.address_en, '')), ${accentCharacters}, ${plainCharacters}), ${place}) > 0
-    )`);
+    const terms =
+      place === 'cach mang thang 8'
+        ? [place, 'cach mang thang tam', 'cmt8']
+        : place === 'hai ba trung'
+          ? [place, '2 ba trung']
+          : [place];
+    parts.push(Prisma.sql`(${Prisma.join(terms.map((term) => Prisma.sql`
+      strpos(translate(lower(coalesce(c.address, '')), ${accentCharacters}, ${plainCharacters}), ${term}) > 0
+      OR strpos(translate(lower(coalesce(c.address_en, '')), ${accentCharacters}, ${plainCharacters}), ${term}) > 0
+    `), ' OR ')})`);
+  }
+  // ponytail: use the recorded city text until the catalog has a structured municipality field.
+  if (filters.city === 'Hồ Chí Minh') {
+    parts.push(Prisma.sql`translate(lower(concat_ws(' ', c.address, c.address_en)),
+      ${accentCharacters}, ${plainCharacters}) ~ ${'\\m(ho chi minh|h[. ]?c[. ]?m|sai gon)\\M'}`);
   }
   if (name) {
     parts.push(Prisma.sql`(
@@ -79,16 +96,21 @@ export function cafeSearchWhere(filters: SearchFilters) {
   return Prisma.join(parts, ' AND ');
 }
 
+const streetGeography = (geometry: string) => Prisma.sql`ST_GeomFromGeoJSON(${geometry})::geography`;
+
 export function candidateQuery(
   where: Prisma.Sql,
   nearby: SearchFilters['nearby'],
   semantic: boolean,
+  streetNearby?: SearchFilters['streetNearby'],
 ) {
   const distance = nearby
     ? Prisma.sql`ST_Distance(c.location,
         ST_SetSRID(ST_MakePoint(${nearby.lng}, ${nearby.lat}), 4326)::geography
       ) / 1000`
-    : Prisma.sql`NULL::double precision`;
+    : streetNearby
+      ? Prisma.sql`ST_Distance(c.location, ${streetGeography(streetNearby.geometry)}) / 1000`
+      : Prisma.sql`NULL::double precision`;
 
   return Prisma.sql`
     SELECT c.id, ${distance} AS "distanceKm", ${semantic ? profileText : Prisma.sql`NULL::text`} AS source

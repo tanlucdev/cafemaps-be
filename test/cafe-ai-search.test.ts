@@ -200,6 +200,19 @@ test('local inference speaks Ollama HTTP without API credentials', async () => {
     assert.match(streetWhere.sql, /translate\(lower\(coalesce\(c\.address/);
     assert(streetWhere.values.includes('dien bien phu'));
     assert.doesNotMatch(streetWhere.sql, /ST_DWithin/);
+    const stale = JSON.stringify({ filters: { district: 'Quận Hoàng Mai', nearMe: true } });
+    for (const [query, place, city] of [
+      ['Vậy có quán nào gần đường cách mạng tháng 8 không', 'Cách Mạng Tháng 8', null],
+      ['Vậy có quán nào gần đường 2 bà trưng không', 'Hai Bà Trưng', null],
+      ['hai bà trưng hồ chí minh', 'Hai Bà Trưng', 'Hồ Chí Minh'],
+    ] as const) {
+      const location = await interpretCafeQuery(query, stale);
+      assert.equal(location.action, 'search');
+      assert.equal(location.place, place);
+      assert.equal(location.city, city);
+      assert.equal(location.district, null);
+      assert.equal(location.nearMe, false);
+    }
     const vector = await embedCafePreference('quán có nắng chiều');
     assert.equal(vector.length, 1024);
     assert.deepEqual(

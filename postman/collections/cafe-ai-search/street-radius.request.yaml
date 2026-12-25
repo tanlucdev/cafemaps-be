@@ -1,0 +1,23 @@
+$kind: http-request
+name: Find catalog cafes within 500 meters of mapped street segments
+order: 6000
+method: POST
+url: '{{base_url}}/cafes/ai-search'
+body:
+  type: json
+  content: |-
+    {"query":"Có quán nào trong 500 m quanh Cách Mạng Tháng 8 không?","locale":"vi"}
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('The local geocoding beta returns catalog cafes within 500 m', () => {
+        pm.response.to.have.status(200);
+        const body = pm.response.json();
+        pm.expect(body.status).to.equal('results');
+        pm.expect(body.applied.streetLookup).to.equal('osm');
+        pm.expect(body.applied.streetRadiusKm).to.equal(0.5);
+        pm.expect(body.applied.radiusKm).to.equal(null);
+        pm.expect(body.cafes).to.be.an('array').and.not.empty;
+        body.cafes.forEach(({distanceKm}) => pm.expect(distanceKm).to.be.within(0, 0.5));
+      });
