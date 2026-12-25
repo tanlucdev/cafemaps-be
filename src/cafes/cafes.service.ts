@@ -168,6 +168,7 @@ export class CafesService {
     const where: any = {
       isPublished: true,
       isHidden: false,
+      ...(filter.provinceCode && { provinceCode: filter.provinceCode }),
       ...(chainId && { chainId }),
       ...(priceRange && priceRangeToFilter(priceRange)),
       ...(openNow && openNowWhere(this.prisma.cafe.fields.openingTime)),

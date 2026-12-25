@@ -20,6 +20,7 @@ import { parseCookies } from '../auth/services/auth-cookie.service';
 import { CafesService } from './cafes.service';
 import { CafeFilterDto } from './dto/cafe-filter.dto';
 import { CafeMapDto } from './dto/cafe-map.dto';
+import { cafeProvinceCodes, cafeProvinces } from './dto/cafe-province-filter.dto';
 import { CafeVotesService } from './cafe-votes.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard';
@@ -43,6 +44,27 @@ export class CafesController {
   @ApiOperation({ summary: 'List cafes with filters and pagination' })
   findAll(@Query() filter: CafeFilterDto, @CurrentUser() user?: { id: string }) {
     return this.cafesService.findAll(filter, user);
+  }
+
+  @Get('provinces')
+  @Header('Cache-Control', 'public, max-age=300')
+  @ApiOperation({ summary: 'List cities supported by the cafe province filter' })
+  @ApiOkResponse({
+    schema: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['code', 'name', 'slug'],
+        properties: {
+          code: { type: 'string', enum: cafeProvinceCodes },
+          name: { type: 'string' },
+          slug: { type: 'string' },
+        },
+      },
+    },
+  })
+  getProvinces() {
+    return cafeProvinces;
   }
 
   @Get('home')

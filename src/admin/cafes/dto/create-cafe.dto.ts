@@ -15,6 +15,7 @@ import {
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
+import { cafeProvinceCodes, type CafeProvinceCode } from '../../../cafes/dto/cafe-province-filter.dto';
 
 function parseOptionalBoolean({ obj, key, value }: any) {
   const raw = obj?.[key] ?? value;
@@ -85,6 +86,17 @@ export class CreateCafeDto {
   @IsString()
   @MaxLength(500)
   addressEn?: string | null;
+
+  @ApiPropertyOptional({
+    type: String,
+    enum: cafeProvinceCodes,
+    nullable: true,
+    description: 'Province code as a string. Omit in PATCH to keep the value or send null to clear it.',
+  })
+  @Transform(({ obj, key }) => obj[key], { toClassOnly: true })
+  @IsOptional()
+  @IsIn(cafeProvinceCodes)
+  provinceCode?: CafeProvinceCode | null;
 
   @ApiPropertyOptional({ example: 'District 1' })
   @IsOptional()
