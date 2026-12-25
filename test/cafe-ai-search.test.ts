@@ -109,6 +109,17 @@ test('local inference speaks Ollama HTTP without API credentials', async () => {
       },
       cafes: ['Quán A', 'Quán B'],
     });
+    const workspace = await interpretCafeQuery(
+      'Quán nào rộng rãi phù hợp làm việc',
+      JSON.stringify({
+        filters: { ...JSON.parse(context).filters, district: null, place: 'Hai Bà Trưng' },
+      }),
+    );
+    assert.equal(workspace.action, 'search');
+    assert.equal(workspace.place, 'Hai Bà Trưng');
+    assert.equal(workspace.preference, 'rộng rãi');
+    assert.deepEqual(workspace.purposes, ['work']);
+    assert.equal((await interpretCafeQuery('Quán nào rộng rãi phù hợp làm việc')).action, 'search');
     const refined = await interpretCafeQuery('Còn dưới 70k không?', context);
     assert.equal(refined.district, 'Quận 3');
     assert.equal(refined.priceMin, null);

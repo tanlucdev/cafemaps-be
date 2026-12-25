@@ -64,3 +64,15 @@ export function canSearchCafeCatalog(query: string, context?: string) {
     return false;
   }
 }
+
+export function workSetting(query: string) {
+  const match = foldPlace(query).match(
+    /^(?:(?:con )?quan nao|co quan nao)\s+(?:(rong rai|thoang mat|yen tinh)\s+)?(?:phu hop |de )?lam viec(?:\s+(?:khong|thi sao))?[?!.]*$/,
+  );
+  if (!match) return;
+  return {
+    preference: { 'rong rai': 'rộng rãi', 'thoang mat': 'thoáng mát', 'yen tinh': 'yên tĩnh' }[
+      match[1]
+    ],
+  };
+}

@@ -1,4 +1,6 @@
 import { requestCafeChat } from './inference';
+import { workSetting } from './chat-scope';
+import { cafeChatSchema } from './cafe-chat-schema';
 import {
   foldPlace,
   namedPlace,
@@ -94,7 +96,16 @@ function resolveSimpleCafeQuery(query: string, context?: string): string | undef
     )
   )
     return JSON.stringify({ ...emptySearch, action: 'count' });
-  if (!context) return;
+  const initialWork = workSetting(query);
+  if (!context) {
+    return initialWork
+      ? JSON.stringify({
+          ...emptySearch,
+          purposes: ['work'],
+          atmosphereDetails: initialWork.preference ?? null,
+        })
+      : undefined;
+  }
   const ordinal = query
     .toLowerCase()
     .match(
@@ -103,12 +114,12 @@ function resolveSimpleCafeQuery(query: string, context?: string): string | undef
   const fromPrevious =
     /^(?:trong (?:(?:số|mấy|các|những) )?(?:quán|kết quả) (?:đó|trên)|of those cafes|among those(?: cafes)?)[,\s]+/iu;
   const previousOnly = fromPrevious.test(query);
-  const ceiling = query
-    .replace(fromPrevious, '')
-    .match(
-      /^(?:(?:còn|thế còn|có quán nào|quán nào|what about|how about)\s+)?(?:dưới|under)\s+(\d{1,3})\s*k(?:\s*(?:không|thì sao))?[?!.]*$/iu,
-    );
-  if (!ordinal && !ceiling) return;
+  const refinement = query.replace(fromPrevious, '');
+  const work = workSetting(refinement);
+  const ceiling = refinement.match(
+    /^(?:(?:còn|thế còn|có quán nào|quán nào|what about|how about)\s+)?(?:dưới|under)\s+(\d{1,3})\s*k(?:\s*(?:không|thì sao))?[?!.]*$/iu,
+  );
+  if (!ordinal && !ceiling && !work) return;
   try {
     const { cafes, filters } = JSON.parse(context);
     if (ordinal) {
@@ -122,7 +133,7 @@ function resolveSimpleCafeQuery(query: string, context?: string): string | undef
       }
     }
     if (
-      ceiling &&
+      (ceiling || work) &&
       filters &&
       typeof filters === 'object' &&
       Array.isArray(filters.vibes) &&
@@ -131,7 +142,7 @@ function resolveSimpleCafeQuery(query: string, context?: string): string | undef
       return JSON.stringify({
         ...emptySearch,
         district: filters.district,
-        name: filters.name,
+        name: work ? null : filters.name,
         place: filters.place ?? null,
         nearMe: filters.nearMe,
         radiusKm: filters.radiusKm,
@@ -139,13 +150,16 @@ function resolveSimpleCafeQuery(query: string, context?: string): string | undef
         vibes: vibes.filter(
           (value) => filters.vibes.includes(value) || filters.vibes.includes(vibeVi[value]),
         ),
-        purposes: purposes.filter(
-          (value) =>
-            filters.purposes.includes(value) || filters.purposes.includes(purposeVi[value]),
-        ),
-        priceMax: Number(ceiling[1]) * 1000,
+        purposes: work
+          ? ['work']
+          : purposes.filter(
+              (value) =>
+                filters.purposes.includes(value) || filters.purposes.includes(purposeVi[value]),
+            ),
+        priceMin: ceiling ? null : (filters.priceMin ?? null),
+        priceMax: ceiling ? Number(ceiling[1]) * 1000 : (filters.priceMax ?? null),
         previousOnly,
-        atmosphereDetails: filters.preference ?? null,
+        atmosphereDetails: work?.preference ?? filters.preference ?? null,
       });
     }
   } catch {
@@ -168,7 +182,7 @@ export async function interpretCafeQuery(
                 'You are the conversational CafeMaps assistant. Classify the newest message and return structured JSON.',
                 'Use chat only for greetings, thanks, coffee knowledge, and follow-ups about coffee supported by the prior turn. For chat, put one or two friendly plain-text sentences under 350 characters in answer. Use the newest message language, with the UI locale as a fallback. Use accurate brewing facts. For example, cold brew usually steeps for 12–24 hours in cold or room-temperature water, while traditional iced coffee can be hot-brewed and cooled over ice. Never invent cafe names, recommendations, addresses, prices, opening hours or live catalog statistics.',
                 `UI locale: ${locale}.`,
-                'Use search for requests for recommendations or facts about specific cafes, such as opening hours, location or prices. The backend has a live cafe catalog. Use count for questions asking how many cafes are in CafeMaps or in an area. The backend will compute the count. "Có quán nào" asks for cafe results. Use clarify for anything unrelated to coffee or CafeMaps, any request for live or unsupported data, and any reference or catalog request without enough context. Never guess or drop a requirement. For these three actions omit answer.',
+                'Use search for requests for recommendations or facts about specific cafes, such as opening hours, location or prices. The backend has a live cafe catalog. Use count for questions asking how many cafes are in CafeMaps or in an area. The backend will compute the count. "Có quán nào" asks for cafe results. Explicit requests for wide, airy or comfortable space are supported subjective preferences. Use clarify for anything unrelated to coffee or CafeMaps, any request for live or unsupported data, and any reference or catalog request without enough context. Never guess or drop a requirement. For these three actions omit answer.',
                 'Set previousOnly true only when asked to filter the earlier results, e.g. trong mấy quán đó or among those cafes. Else set it to false.',
                 'Set nearMe only for the user’s current position (gần tôi, quanh đây, near me). A named street or landmark (gần Điện Biên Phủ) goes in place and nearMe is false. An administrative district or ward goes in district. An explicitly requested radius sets radiusKm in km.',
                 'Convert explicit amounts to VND; dưới 70k sets only priceMax 70000. An explicit district or ward goes in district. An explicit cafe name goes in name. Đang mở cửa sets openNow true.',
@@ -214,25 +228,7 @@ export async function interpretCafeQuery(
                 : query,
             },
           ],
-          format: {
-            anyOf: [
-              {
-                type: 'object',
-                additionalProperties: false,
-                properties,
-                required: Object.keys(properties),
-              },
-              {
-                type: 'object',
-                additionalProperties: false,
-                required: ['action', 'answer'],
-                properties: {
-                  action: { type: 'string', enum: ['chat'] },
-                  answer: { type: 'string', maxLength: 420 },
-                },
-              },
-            ],
-          },
+          format: cafeChatSchema(properties),
         })
       : undefined;
 
