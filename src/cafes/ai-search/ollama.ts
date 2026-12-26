@@ -1,4 +1,4 @@
-import { parseCatalogFilters } from './catalog-filters';
+import { districtFollowUp, parseCatalogFilters } from './catalog-filters';
 import { requestCafeChat } from './inference';
 import { asksForPowerOutlets, isOutletRefinement, workSetting } from './chat-scope';
 import { cafeChatSchema } from './cafe-chat-schema';
@@ -117,7 +117,8 @@ function resolveSimpleCafeQuery(query: string, context?: string): string | undef
     /^(?:(?:còn|thế còn|có quán nào|quán nào|what about|how about)\s+)?(?:dưới|under)\s+(\d{1,3})\s*k(?:\s*(?:không|thì sao))?[?!.]*$/iu,
   );
   const outlets = isOutletRefinement(refinement);
-  if (!ordinal && !ceiling && !work && !outlets) return;
+  const district = work?.district ?? districtFollowUp(refinement);
+  if (!ordinal && !ceiling && !work && !outlets && !district) return;
   try {
     const { cafes, filters } = JSON.parse(context);
     if (ordinal) {
@@ -131,7 +132,7 @@ function resolveSimpleCafeQuery(query: string, context?: string): string | undef
       }
     }
     if (
-      (ceiling || work || outlets) &&
+      (ceiling || work || outlets || district) &&
       filters &&
       typeof filters === 'object' &&
       Array.isArray(filters.vibes) &&
@@ -139,13 +140,13 @@ function resolveSimpleCafeQuery(query: string, context?: string): string | undef
     ) {
       return JSON.stringify({
         ...emptySearch,
-        district: work?.district ?? filters.district,
-        name: work ? null : filters.name,
-        place: work?.district ? null : (filters.place ?? null),
-        city: work?.district ? null : filters.city,
-        streetRadiusKm: work?.district ? null : filters.streetRadiusKm,
-        nearMe: work?.district ? false : filters.nearMe,
-        radiusKm: work?.district ? null : filters.radiusKm,
+        district: district ?? filters.district,
+        name: work || district ? null : filters.name,
+        place: district ? null : (filters.place ?? null),
+        city: district ? null : filters.city,
+        streetRadiusKm: district ? null : filters.streetRadiusKm,
+        nearMe: district ? false : filters.nearMe,
+        radiusKm: district ? null : filters.radiusKm,
         openNow: filters.openNow,
         vibes: vibes.filter(
           (value) => filters.vibes.includes(value) || filters.vibes.includes(vibeVi[value]),
@@ -175,7 +176,7 @@ export function catalogFilterIntent(query: string, context?: string, allowPartia
   const followsPrevious = context && /^(?:con|the con|vay con)\b/.test(foldPlace(query));
   return parsed && parsed.partial === allowPartial &&
     (!followsPrevious || parsed.filters.district || parsed.filters.nearMe)
-    ? { ...emptySearch, ...parsed.filters, preference: null }
+    ? { ...emptySearch, ...parsed.filters, preference: parsed.preference }
     : null;
 }
 

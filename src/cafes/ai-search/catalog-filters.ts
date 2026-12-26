@@ -25,6 +25,14 @@ const districts = [
   'Cần Giờ',
 ];
 
+export function districtFollowUp(query: string) {
+  const match = foldPlace(query).trim().match(
+    /^(?:(?:the con|vay con|con|the|vay) )?(?:o |tai |in )?(?:(?:quan|district) (\d{1,2})|(?:quan |huyen )?([a-z ]+?))(?: thi sao)?[?!.]*$/,
+  );
+  if (match?.[1]) return `Quận ${Number(match[1])}`;
+  return districts.find((district) => foldPlace(district) === match?.[2]);
+}
+
 const vnd = (value: string, unit?: string) =>
   Number(value) * (/^(k|nghin|ngan)$/.test(unit ?? '') ? 1000 : 1);
 
@@ -45,7 +53,7 @@ export function parseCatalogFilters(query: string) {
     priceMax: null as number | null,
     openNow: false,
     requiresPowerOutlet: false,
-    vibes: [] as 'quiet'[],
+    vibes: [] as ('quiet' | 'nature')[],
     purposes: [] as ('work' | 'study')[],
   };
   let remaining = text.replace(searchPrefix, '');
@@ -88,7 +96,13 @@ export function parseCatalogFilters(query: string) {
       [
         /^(?:yen tinh|quiet)\b/,
         () => {
-          filters.vibes = ['quiet'];
+          filters.vibes.push('quiet');
+        },
+      ],
+      [
+        /^(?:thien nhien|nature)\b/,
+        () => {
+          filters.vibes.push('nature');
         },
       ],
       [
@@ -155,10 +169,12 @@ export function parseCatalogFilters(query: string) {
   const remainder = remaining
     .replace(/(?:^|\s)(?:khong|thi sao)(?=[?!. ]*$)/, '')
     .replace(/[?!. ]+$/, '');
-  if (!remainder) return { filters, partial: false };
+  if (!remainder) return { filters, partial: false, preference: null };
+  if (/^(?:phu hop |de |hop )?doc sach$/.test(remainder))
+    return { filters, partial: false, preference: 'phù hợp đọc sách' };
 
   // A partial answer is safe for an unverified ambience preference, not a different location or negated filter.
   const preference =
     /^(?:co )?(?:nang chieu|nhieu cay|khong gian thoang mat|ban (?:ben|canh) cua so|thoang mat|rong rai)(?: de doc sach)?$/;
-  return preference.test(remainder) ? { filters, partial: true } : null;
+  return preference.test(remainder) ? { filters, partial: true, preference: null } : null;
 }

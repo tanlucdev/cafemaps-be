@@ -287,5 +287,11 @@ test('Workers AI uses hosted inference and stops retrying after the Free allowan
   const fallback = catalogFilterIntent('Tìm quán ở Quận 1, yên tĩnh, có nắng chiều', undefined, true);
   assert.deepEqual([fallback?.district, fallback?.vibes], ['Quận 1', ['quiet']]);
   assert.equal(catalogFilterIntent('Tìm quán Quận 1 hoặc Quận 3, có ổ cắm', undefined, true), null);
+  const reading = await interpretCafeQuery('Quán nào thiên nhiên phù hợp đọc sách');
+  assert.deepEqual([reading.vibes, reading.preference], [['nature'], 'phù hợp đọc sách']);
+  const previous = { ...reading, place: 'Hai Bà Trưng', nearMe: true, radiusKm: 2, priceMax: 80000 };
+  const followUp = await interpretCafeQuery('Ở quận 1 thì sao?', JSON.stringify({ filters: previous }));
+  assert.deepEqual([followUp.district, followUp.place, followUp.radiusKm, followUp.nearMe], ['Quận 1', null, null, false]);
+  assert.deepEqual([followUp.vibes, followUp.preference, followUp.priceMax], [['nature'], reading.preference, 80000]);
   assert.equal(calls.length, 3);
 });

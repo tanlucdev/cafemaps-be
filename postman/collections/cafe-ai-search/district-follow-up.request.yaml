@@ -1,0 +1,23 @@
+$kind: http-request
+name: Change district without losing the previous cafe preferences
+order: 7000
+method: POST
+url: '{{base_url}}/cafes/ai-search'
+body:
+  type: json
+  content: |-
+    {"query":"Ở quận 1 thì sao?","locale":"vi","context":"{\"question\":\"Quán nào thiên nhiên phù hợp đọc sách\",\"filters\":{\"district\":null,\"name\":null,\"place\":null,\"nearMe\":false,\"radiusKm\":null,\"priceMin\":null,\"priceMax\":null,\"openNow\":false,\"vibes\":[\"thiên nhiên\"],\"purposes\":[],\"preference\":\"phù hợp đọc sách\"}}"}
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('The follow-up searches Quận 1 and preserves the nature and reading preferences', () => {
+        pm.response.to.have.status(200);
+        const body = pm.response.json();
+        pm.expect(body.status).to.equal('results');
+        pm.expect(body.applied.district).to.equal('Quận 1');
+        pm.expect(body.applied.place).to.equal(null);
+        pm.expect(body.applied.radiusKm).to.equal(null);
+        pm.expect(body.applied.vibes).to.eql(['thiên nhiên']);
+        pm.expect(body.applied.preference).to.equal('phù hợp đọc sách');
+      });
