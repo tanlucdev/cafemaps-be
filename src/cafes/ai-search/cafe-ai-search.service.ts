@@ -15,10 +15,11 @@ import { cafeListSelect } from '../cafes.helpers';
 import type { CafeAiSearchDto } from './cafe-ai-search.dto';
 import { candidateQuery, cafeSearchWhere, Candidate, rankCafes } from './cafe-search.query';
 import { CafeSearchCatalog } from './cafe-search-catalog';
-import { catalogFilterIntent, interpretCafeQuery, purposeVi, vibeVi } from './ollama';
+import { catalogFilterIntent, interpretCafeQuery, InvalidCafeIntentError, purposeVi, vibeVi } from './ollama';
 import { embedCafePreference } from './embeddings';
 import { lookupStreet } from './street-geocoding';
 import { syncCafeSearchEmbeddings } from './sync-embeddings';
+import { referencedCafeId, selectCafeContext } from './chat-history';
 import { canAnswerCoffeeChat, canSearchCafeCatalog, lacksChatData } from './chat-scope';
 import { AiQuotaExhaustedError, getEmbeddingModel, isWorkersAi } from './inference';
 
@@ -90,12 +91,13 @@ export class CafeAiSearchService implements OnModuleInit, OnModuleDestroy {
     }
     this.starts.push(started);
 
-    if (lacksChatData(dto.query, dto.context)) return unknownReply(dto.locale);
+    const context = selectCafeContext(dto.query, dto.context, dto.history);
+    if (lacksChatData(dto.query, context)) return unknownReply(dto.locale);
 
     let usedFilterFallback = false;
-    const intent = await interpretCafeQuery(dto.query, dto.context, dto.locale).catch(
+    const intent = await interpretCafeQuery(dto.query, context, dto.locale, dto.history).catch(
       (error: unknown) => {
-        const fallback = catalogFilterIntent(dto.query, dto.context, true);
+        const fallback = catalogFilterIntent(dto.query, context, true);
         if (fallback) {
           usedFilterFallback = true;
           return fallback;
@@ -103,23 +105,25 @@ export class CafeAiSearchService implements OnModuleInit, OnModuleDestroy {
         if (error instanceof AiQuotaExhaustedError) {
           throw new HttpException('CAFE_AI_DAILY_QUOTA', HttpStatus.TOO_MANY_REQUESTS);
         }
-        this.logger.warn(
-          `interpret unavailable after ${Math.round(performance.now() - started)}ms`,
-        );
+        const reason = error instanceof Error ? error.name : 'unknown';
+        this.logger.warn(`interpret failed (${reason}) after ${Math.round(performance.now() - started)}ms`);
+        if (error instanceof InvalidCafeIntentError) return null;
         throw new ServiceUnavailableException('CAFE_AI_UNAVAILABLE');
       },
     );
+    if (!intent) return { status: 'clarify' as const };
     const interpretMs = Math.round(performance.now() - started);
     if (intent.action === 'chat') {
-      if (!canAnswerCoffeeChat(dto.query, dto.context)) return unknownReply(dto.locale);
+      if (!canAnswerCoffeeChat(dto.query, context)) return unknownReply(dto.locale);
       this.logger.log(`chat total=${interpretMs}ms`);
       return { status: 'chat' as const, message: intent.answer! };
     }
 
-    if (!intent.name && !canSearchCafeCatalog(dto.query, dto.context))
+    if (!intent.name && !canSearchCafeCatalog(dto.query, context))
       return unknownReply(dto.locale);
 
-    const previousCafeIds = intent.previousOnly ? getPreviousCafeIds(dto.context) : undefined;
+    const referencedId = intent.name ? referencedCafeId(dto.query, context, dto.history) : undefined;
+    const previousCafeIds = referencedId ? [referencedId] : intent.previousOnly ? getPreviousCafeIds(context) : undefined;
     if (previousCafeIds?.length === 0) return unknownReply(dto.locale);
 
     if (intent.action === 'clarify' || (intent.action === 'count' && intent.preference)) {
@@ -136,6 +140,7 @@ export class CafeAiSearchService implements OnModuleInit, OnModuleDestroy {
     const streetNearby = geometry && streetRadiusKm !== null ? { geometry, radiusKm: streetRadiusKm } : null;
     const where = cafeSearchWhere({
       ...intent,
+      name: referencedId ? null : intent.name,
       place: streetNearby ? null : intent.place,
       city: streetNearby ? null : intent.city,
       streetNearby,
@@ -181,7 +186,7 @@ export class CafeAiSearchService implements OnModuleInit, OnModuleDestroy {
         candidateQuery(where, nearby, Boolean(preference), streetNearby),
       ),
     );
-    const vector = preference ? embedCafePreference(preference).catch(() => null) : null;
+    const vector = preference && !referencedId ? embedCafePreference(preference).catch(() => null) : null;
     const [candidates, embedding] = await Promise.all([results, vector]);
     const index =
       embedding && candidates.length

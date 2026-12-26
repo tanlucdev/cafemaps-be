@@ -5,7 +5,6 @@ import {
   cafeSearchWhere,
   rankCafes,
 } from '../src/cafes/ai-search/cafe-search.query';
-
 test('semantic search ranks beyond the first five and keeps unindexed cafes as fallback', () => {
   const cafes = Array.from({ length: 6 }, (_, index) => ({
     id: String(index),
@@ -45,7 +44,6 @@ test('semantic search ranks beyond the first five and keeps unindexed cafes as f
   assert.doesNotMatch(plain, /cafe_search_embeddings/);
   assert.doesNotMatch(candidateQuery(where, nearby, true).sql, /LIMIT/);
 });
-
 test('local inference speaks Ollama HTTP without API credentials', async () => {
   const { createServer } = await import('node:http');
   const { interpretCafeQuery } = await import('../src/cafes/ai-search/ollama');
@@ -233,7 +231,6 @@ test('local inference speaks Ollama HTTP without API credentials', async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
-
 test('Workers AI uses hosted inference and stops retrying after the Free allowance is exhausted', async (t) => {
   const { interpretCafeQuery } = await import('../src/cafes/ai-search/ollama');
   const { embedCafeText } = await import('../src/cafes/ai-search/embeddings');
@@ -260,8 +257,11 @@ test('Workers AI uses hosted inference and stops retrying after the Free allowan
     const body = JSON.parse(String(init.body));
     if (exhausted)
       return Response.json({ success: false, errors: [{ code: 3036 }] }, { status: 429 });
-    if (url.endsWith('/@cf/meta/llama-3.1-8b-instruct')) {
+    if (url.endsWith('/@cf/meta/llama-3.3-70b-instruct-fp8-fast')) {
       assert.equal(body.response_format.type, 'json_schema');
+      const filters = body.response_format.json_schema.anyOf[0].properties;
+      assert.equal(filters.vibes.maxItems, filters.vibes.items.enum.length);
+      assert.equal(filters.purposes.maxItems, filters.purposes.items.enum.length);
       return Response.json({
         success: true,
         result: { response: { action: 'chat', answer: 'Xin chào!' } },
@@ -287,6 +287,9 @@ test('Workers AI uses hosted inference and stops retrying after the Free allowan
   const fallback = catalogFilterIntent('Tìm quán ở Quận 1, yên tĩnh, có nắng chiều', undefined, true);
   assert.deepEqual([fallback?.district, fallback?.vibes], ['Quận 1', ['quiet']]);
   assert.equal(catalogFilterIntent('Tìm quán Quận 1 hoặc Quận 3, có ổ cắm', undefined, true), null);
+  const work = await interpretCafeQuery('phù hợp ngồi làm việc');
+  const streetWork = await interpretCafeQuery('Quán ở đường trường sa phù hợp ngồi làm veic65 á', JSON.stringify({ filters: { ...work, district: 'Quận 1' } }));
+  assert.deepEqual([work.purposes, streetWork.purposes, streetWork.place, streetWork.district], [['work'], ['work'], 'trường sa', null]);
   const reading = await interpretCafeQuery('Quán nào thiên nhiên phù hợp đọc sách');
   assert.deepEqual([reading.vibes, reading.preference], [['nature'], 'phù hợp đọc sách']);
   const previous = { ...reading, place: 'Hai Bà Trưng', nearMe: true, radiusKm: 2, priceMax: 80000 };

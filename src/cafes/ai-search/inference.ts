@@ -13,7 +13,7 @@ async function requestOllama<T>(path: 'chat' | 'embed', body: object, timeout: n
 
 export const isWorkersAi = () => process.env.CAFE_AI_PROVIDER === 'cloudflare';
 
-const cloudChatModel = '@cf/meta/llama-3.1-8b-instruct';
+const cloudChatModel = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const cloudEmbeddingModel = '@cf/qwen/qwen3-embedding-0.6b';
 const ollamaEmbeddingModel = 'qwen3-embedding:0.6b';
 // Keep vectors from different inference runtimes separate, even for the same model family.

@@ -38,7 +38,7 @@ export function canAnswerCoffeeChat(query: string, context?: string) {
   if (/\b(?:quan|cafes|coffee shop)\b/.test(text)) return false;
   if (coffeeTerms.test(text)) return true;
 
-  const refersBack = /\b(?:do|nay|vay|the nao|the sao|tai nha|at home|that|it|this)\b/.test(text);
+  const refersBack = /\b(?:do|nay|vay|the nao|the sao|tai nha|o nha|at home|that|it|this)\b/.test(text);
   if (!context || !refersBack) return false;
   try {
     const previous = JSON.parse(context);
@@ -57,7 +57,7 @@ export function canSearchCafeCatalog(query: string, context?: string) {
     )
   )
     return true;
-  if (simpleAddressQuery(query)) return true;
+  if (simpleAddressQuery(query) || workSetting(query)) return true;
   if (!context) return false;
   try {
     return !!JSON.parse(context)?.filters;
@@ -77,8 +77,16 @@ export function isOutletRefinement(query: string) {
 }
 
 export function workSetting(query: string) {
-  const match = foldPlace(query).match(
-    /^(?:(?:con )?quan(?: nao)?|co quan nao|tim quan)\s+(?:(rong rai|thoang mat|yen tinh)\s+)?(?:phu hop |de )?(lam viec|hoc bai|hoc tap)(?:\s+o quan (\d{1,2}))?(?:\s+(?:khong|thi sao))?[?!.]*$/,
+  const text = foldPlace(query)
+    .replace(/\blam veic\d{0,2}(?=\s*(?:a)?[?!.]*$)/, 'lam viec')
+    .replace(/\s+a(?=[?!.]*$)/, '');
+  const address = text.match(/^(?:quan(?: ca phe)?(?: nao)?|tim quan) o (?:duong|pho) (.+?) (?:phu hop |de )?(?:ngoi )?(?:lam viec|hoc bai|hoc tap)[?!.]*$/);
+  const place = address?.[1] ?? null;
+  if (place && (!/^[a-z][a-z0-9 ]{1,79}$/.test(place) ||
+      /\b(?:gia|duoi|tren|quan|phuong|dang mo|hoac|co o cam)\b/.test(place))) return;
+  const refinement = place ? text.replace(` o duong ${place}`, '').replace(` o pho ${place}`, '') : text;
+  const match = refinement.match(
+    /^(?:(?:(?:con )?quan(?: ca phe)?(?: nao)?|co quan nao|tim quan)\s+|(?=(?:phu hop|de|ngoi) ))(?:(rong rai|thoang mat|yen tinh)\s+)?(?:phu hop |de )?(?:ngoi )?(lam viec|hoc bai|hoc tap)(?:\s+o quan (\d{1,2}))?(?:\s+(?:khong|thi sao))?[?!.]*$/,
   );
   if (!match) return;
   return {
@@ -87,5 +95,6 @@ export function workSetting(query: string) {
       match[1]
     ],
     district: match[3] ? `Quận ${match[3]}` : null,
+    place: place ? query.match(/(?:đường|phố|duong|pho)\s+(.+?)\s+(?:(?:phù hợp|để|ngồi|làm|học|phu hop|de|ngoi|lam|hoc)\s)/iu)?.[1] ?? place : null,
   };
 }

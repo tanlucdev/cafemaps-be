@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsIn, IsNumber, IsString, Length, Max, Min, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsIn, IsNumber, IsString, Length, Max, Min, ValidateIf } from 'class-validator';
 
 const trimText = ({ obj }: { obj: { query?: unknown } }) =>
   typeof obj.query === 'string' ? obj.query.trim() : obj.query;
@@ -21,6 +21,14 @@ export class CafeAiSearchDto {
   @IsString()
   @Length(1, 1800)
   context?: string;
+
+  @ApiPropertyOptional({ description: 'Earlier turn summaries, oldest first', type: [String], maxItems: 6 })
+  @ValidateIf((dto) => dto.history !== undefined)
+  @IsArray()
+  @ArrayMaxSize(6)
+  @IsString({ each: true })
+  @Length(1, 1800, { each: true })
+  history?: string[];
 
   @ApiProperty({ enum: ['vi', 'en'] })
   @IsIn(['vi', 'en'])
