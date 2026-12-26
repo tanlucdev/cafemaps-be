@@ -21,7 +21,11 @@ import { parseCookies } from '../auth/services/auth-cookie.service';
 import { CafesService } from './cafes.service';
 import { CafeFilterDto } from './dto/cafe-filter.dto';
 import { CafeMapDto } from './dto/cafe-map.dto';
-import { cafeProvinceCodes, cafeProvinces, type CafeProvinceCode } from './dto/cafe-province-filter.dto';
+import {
+  cafeProvinceCodes,
+  cafeProvinces,
+  type CafeProvinceCode,
+} from './dto/cafe-province-filter.dto';
 import { CafeVotesService } from './cafe-votes.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard';
@@ -80,9 +84,7 @@ export class CafesController {
   @UseGuards(OptionalJwtAuthGuard)
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Read the current Cafe Maps Plus status (legacy quota endpoint)' })
-  detailQuota(
-    @CurrentUser() user?: { id: string },
-  ) {
+  detailQuota(@CurrentUser() user?: { id: string }) {
     return this.detailAccess.quota(user);
   }
 
@@ -288,9 +290,10 @@ export class CafesController {
     @Query('locale') locale?: string,
     @Query('projection') projection?: string,
   ) {
-    const cafe = projection === 'core'
-      ? await this.cafesService.findDetailCore(slug, locale)
-      : await this.cafesService.findBySlug(slug, locale);
+    const cafe =
+      projection === 'core'
+        ? await this.cafesService.findDetailCore(slug, locale)
+        : await this.cafesService.findBySlug(slug, locale);
     // ponytail: keep the old client cache fields until clients use only the cafe payload.
     return { cafe, recordOpen: false, expiresAt: new Date(Date.now() + 2 * 60_000) };
   }
@@ -307,10 +310,7 @@ export class CafesController {
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Acknowledge a public cafe open for legacy clients' })
-  async recordDetailOpen(
-    @Param('slug') slug: string,
-    @CurrentUser() user?: { id: string },
-  ) {
+  async recordDetailOpen(@Param('slug') slug: string, @CurrentUser() user?: { id: string }) {
     await this.cafesService.findPublicCafeId(slug);
     return { status: 'granted', quota: await this.detailAccess.quota(user) };
   }

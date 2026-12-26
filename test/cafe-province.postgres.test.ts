@@ -69,16 +69,28 @@ test(
       const hiddenUnassigned = await create('unassigned-hidden');
       await prisma.cafe.update({ where: { id: hiddenUnassigned.id }, data: { isHidden: true } });
 
-      const areas = { '01': `${run}-ba-dinh`, '48': `${run}-hai-chau`, '79': `${run}-district-one` };
+      const areas = {
+        '01': `${run}-ba-dinh`,
+        '48': `${run}-hai-chau`,
+        '79': `${run}-district-one`,
+      };
       for (const [cafe, district] of [
-        [hanoi, areas['01']], [hanoi2, areas['01']], [danang, areas['48']], [hcm, areas['79']],
-        [unassigned, `${run}-unassigned`], [draft, `${run}-draft`], [hidden, `${run}-hidden`],
+        [hanoi, areas['01']],
+        [hanoi2, areas['01']],
+        [danang, areas['48']],
+        [hcm, areas['79']],
+        [unassigned, `${run}-unassigned`],
+        [draft, `${run}-draft`],
+        [hidden, `${run}-hidden`],
       ] as const) {
         await prisma.cafe.update({ where: { id: cafe.id }, data: { district } });
       }
       for (const [code, district] of Object.entries(areas)) {
         const catalog: string[] = await request(`/cafes/districts?provinceCode=${code}`);
-        assert.deepEqual(catalog.filter((value) => value.startsWith(run)), [district]);
+        assert.deepEqual(
+          catalog.filter((value) => value.startsWith(run)),
+          [district],
+        );
         const scoped = await request(`/cafes?provinceCode=${code}&districts=${district}`);
         assert.equal(scoped.meta.total, code === '01' ? 2 : 1);
       }
@@ -132,7 +144,10 @@ test(
       const allPins = await request(viewport.replace('limit=1', 'limit=10'));
       assert.deepEqual(allPins.data.map(({ id }) => id).sort(), publicWithPins);
       const hcmPins = await request(`${viewport}&provinceCode=79`);
-      assert.deepEqual(hcmPins.data.map(({ id }) => id), [hcm.id]);
+      assert.deepEqual(
+        hcmPins.data.map(({ id }) => id),
+        [hcm.id],
+      );
 
       const nearbyAll = await request(
         `/cafes/nearby/discovery?search=${run}&limit=10&lat=10.77&lng=106.69&distanceMode=straight`,
