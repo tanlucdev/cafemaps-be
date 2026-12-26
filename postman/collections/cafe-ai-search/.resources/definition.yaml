@@ -1,0 +1,4 @@
+$kind: collection
+name: Cafe AI Search
+variables:
+  base_url: http://localhost:3005/api

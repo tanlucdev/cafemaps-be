@@ -1,0 +1,20 @@
+$kind: http-request
+name: Count cafes matching an area
+order: 3000
+method: POST
+url: '{{base_url}}/cafes/ai-search'
+body:
+  type: json
+  content: |-
+    {"query":"Có bao nhiêu quán cà phê ở Quận 3?","locale":"vi"}
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Returns the matching count', () => {
+        pm.response.to.have.status(200);
+        const body = pm.response.json();
+        pm.expect(body.status).to.equal('count');
+        pm.expect(Number.isInteger(body.total)).to.equal(true);
+        pm.expect(body.total).to.be.at.least(0);
+      });

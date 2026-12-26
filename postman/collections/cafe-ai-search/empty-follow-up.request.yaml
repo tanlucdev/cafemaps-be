@@ -1,0 +1,23 @@
+$kind: http-request
+name: Keep the search area when a follow-up has no matches
+order: 5000
+method: POST
+url: '{{base_url}}/cafes/ai-search'
+body:
+  type: json
+  content: |-
+    {"query":"Còn dưới 0k không?","locale":"vi","context":"{\"filters\":{\"district\":null,\"name\":null,\"place\":\"No matching street 41627\",\"radiusKm\":null,\"nearMe\":false,\"priceMin\":50000,\"priceMax\":100000,\"openNow\":false,\"vibes\":[],\"purposes\":[\"làm việc\"]}}"}
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('An empty price refinement returns results and retains location and purpose', () => {
+        pm.response.to.have.status(200);
+        const body = pm.response.json();
+        pm.expect(body.status).to.equal('results');
+        pm.expect(body.applied.place).to.equal('No matching street 41627');
+        pm.expect(body.applied.purposes).to.eql(['làm việc']);
+        pm.expect(body.applied.priceMin).to.equal(null);
+        pm.expect(body.applied.priceMax).to.equal(0);
+        pm.expect(body.cafes).to.eql([]);
+      });
