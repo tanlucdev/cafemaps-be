@@ -221,12 +221,11 @@ test('local inference speaks Ollama HTTP without API credentials', async () => {
         ['/api/chat', undefined],
         ['/api/chat', undefined],
         ['/api/chat', undefined],
-        ['/api/chat', undefined],
         ['/api/embed', undefined],
       ],
     );
     assert.equal(seen[0].body.stream, false);
-    assert.match(seen[4].body.input[0], /Query: quán có nắng chiều/);
+    assert.match(seen[3].body.input[0], /Query: quán có nắng chiều/);
   } finally {
     if (previousUrl === undefined) delete process.env.CAFE_AI_OLLAMA_URL;
     else process.env.CAFE_AI_OLLAMA_URL = previousUrl;
@@ -281,5 +280,12 @@ test('Workers AI uses hosted inference and stops retrying after the Free allowan
   exhausted = true;
   await assert.rejects(interpretCafeQuery('Xin chào!'), AiQuotaExhaustedError);
   await assert.rejects(embedCafeText(['quán yên tĩnh']), AiQuotaExhaustedError);
+  const direct = await interpretCafeQuery('Có quán nào ở Quận 1, giá 50–100k, có ổ cắm không?');
+  assert.deepEqual([direct.district, direct.priceMin, direct.priceMax, direct.requiresPowerOutlet],
+    ['Quận 1', 50_000, 100_000, true]);
+  const { catalogFilterIntent } = await import('../src/cafes/ai-search/ollama');
+  const fallback = catalogFilterIntent('Tìm quán ở Quận 1, yên tĩnh, có nắng chiều', undefined, true);
+  assert.deepEqual([fallback?.district, fallback?.vibes], ['Quận 1', ['quiet']]);
+  assert.equal(catalogFilterIntent('Tìm quán Quận 1 hoặc Quận 3, có ổ cắm', undefined, true), null);
   assert.equal(calls.length, 3);
 });

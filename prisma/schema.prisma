@@ -148,6 +148,24 @@ model CafeSearchEmbedding {
   @@map("cafe_search_embeddings")
 }
 
+model CafeStreetCache {
+  key       String   @id
+  geometry  String?
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+
+  @@index([expiresAt])
+  @@map("cafe_street_cache")
+}
+
+model CafeStreetLookupGate {
+  provider    String   @id
+  activeKey   String?  @map("active_key")
+  leaseId     String   @map("lease_id") @db.Uuid
+  availableAt DateTime @map("available_at") @db.Timestamptz(6)
+
+  @@map("cafe_street_lookup_gate")
+}
+
 model Chain {
   id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name          String

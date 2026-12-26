@@ -188,10 +188,14 @@ MIT
 
 Ollama receives the query text, extracted preference, and public profile text. Browser coordinates stay in CafeMaps. For a hosted deployment, Ollama must run on a host reachable from that backend. Allow extra time for the first request while Ollama loads the models. To preload the parser, send `{"model":"qwen3:4b-instruct-2507-q4_K_M","messages":[],"keep_alive":"30m"}` to the Ollama `/api/chat` endpoint. Measure cold and warm mobile response times on the deployment hardware before rolling out the beta.
 
-For a local preview against the deployed catalog, set `CAFE_AI_CATALOG_DATABASE_URL` to a production read connection and keep `DATABASE_URL` on your local index database. Apply only the AI embeddings migration to that local index database if it is empty. In the frontend set `CAFE_AI_SEARCH_API_URL` to the local backend API base. The frontend uses its usual API for the rest of the site.
+For a local preview against the deployed catalog, set `CAFE_AI_CATALOG_DATABASE_URL` to a production read connection and keep `DATABASE_URL` on your local index database. Apply the AI embeddings and street cache migrations to a dedicated local index database. In the frontend set `CAFE_AI_SEARCH_API_URL` to the local backend API base. The frontend uses its usual API for the rest of the site.
 
 #### Workers AI production beta
 
 Use an account on the Cloudflare Workers Free plan. Configure `CAFE_AI_PROVIDER=cloudflare`, `CLOUDFLARE_ACCOUNT_ID`, and a Render secret `CLOUDFLARE_WORKERS_AI_TOKEN` with Workers AI access scoped to that account. Keep `CAFE_AI_CATALOG_DATABASE_URL` unset for a single production database. Set `CAFE_AI_SEARCH_ENABLED=true` on Render and deploy the backend before setting `NEXT_PUBLIC_CAFE_AI_SEARCH_ENABLED=true` in Vercel Production and redeploying. Leave the frontend's `CAFE_AI_SEARCH_API_URL` unset in production.
 
 The backend runs Llama 3.1 8B Instruct for chat and Qwen3 Embedding 0.6B for retrieval. It rebuilds the index in the background at startup and continues refreshing hourly. The first pass replaces any local vectors under a separate model identifier. Until a profile has a current Workers AI vector, the search can use the database filters. Cloudflare error `3036` pauses AI calls until the daily reset at 00:00 UTC. Standard cafe search remains available.
+
+Explicit cafe filters such as district, budget, opening status, and power outlets run against the catalog without inference. If inference fails for a request with supported filters and an unverified ambience preference, the assistant can show filter results and indicate that the preference was not checked.
+
+Set `CAFE_AI_NOMINATIM_SEARCH_URL` to enable street-distance lookup. Replicas must use the same `DATABASE_URL` so cached street geometries and the lookup lease are shared. Apply the street cache migration before enabling the endpoint. For the public endpoint, follow the [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/), including the application-wide request limit and attribution.

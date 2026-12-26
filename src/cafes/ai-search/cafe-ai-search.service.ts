@@ -15,7 +15,7 @@ import { cafeListSelect } from '../cafes.helpers';
 import type { CafeAiSearchDto } from './cafe-ai-search.dto';
 import { candidateQuery, cafeSearchWhere, Candidate, rankCafes } from './cafe-search.query';
 import { CafeSearchCatalog } from './cafe-search-catalog';
-import { interpretCafeQuery, purposeVi, vibeVi } from './ollama';
+import { catalogFilterIntent, interpretCafeQuery, purposeVi, vibeVi } from './ollama';
 import { embedCafePreference } from './embeddings';
 import { lookupStreet } from './street-geocoding';
 import { syncCafeSearchEmbeddings } from './sync-embeddings';
@@ -92,8 +92,14 @@ export class CafeAiSearchService implements OnModuleInit, OnModuleDestroy {
 
     if (lacksChatData(dto.query, dto.context)) return unknownReply(dto.locale);
 
+    let usedFilterFallback = false;
     const intent = await interpretCafeQuery(dto.query, dto.context, dto.locale).catch(
       (error: unknown) => {
+        const fallback = catalogFilterIntent(dto.query, dto.context, true);
+        if (fallback) {
+          usedFilterFallback = true;
+          return fallback;
+        }
         if (error instanceof AiQuotaExhaustedError) {
           throw new HttpException('CAFE_AI_DAILY_QUOTA', HttpStatus.TOO_MANY_REQUESTS);
         }
@@ -126,7 +132,7 @@ export class CafeAiSearchService implements OnModuleInit, OnModuleDestroy {
     }
     const nearby = radiusKm !== null ? { lat: dto.latitude!, lng: dto.longitude!, radiusKm } : null;
     const streetRadiusKm = intent.streetRadiusKm ?? null;
-    const geometry = intent.place && streetRadiusKm !== null ? await lookupStreet(intent.place) : null;
+    const geometry = intent.place && streetRadiusKm !== null ? await lookupStreet(this.prisma, intent.place) : null;
     const streetNearby = geometry && streetRadiusKm !== null ? { geometry, radiusKm: streetRadiusKm } : null;
     const where = cafeSearchWhere({
       ...intent,
@@ -191,7 +197,7 @@ export class CafeAiSearchService implements OnModuleInit, OnModuleDestroy {
       }),
       embedding,
     );
-    const mode = ranked.semantic ? 'hybrid' : preference ? 'fallback' : 'filters';
+    const mode = ranked.semantic ? 'hybrid' : preference || usedFilterFallback ? 'fallback' : 'filters';
     const retrievalMs = Math.round(performance.now() - retrievalStarted);
 
     const cards = ranked.candidates.length

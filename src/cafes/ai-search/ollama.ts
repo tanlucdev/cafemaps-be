@@ -1,3 +1,4 @@
+import { parseCatalogFilters } from './catalog-filters';
 import { requestCafeChat } from './inference';
 import { asksForPowerOutlets, isOutletRefinement, workSetting } from './chat-scope';
 import { cafeChatSchema } from './cafe-chat-schema';
@@ -167,11 +168,22 @@ function resolveSimpleCafeQuery(query: string, context?: string): string | undef
   }
 }
 
+type CafeIntent = Omit<ParsedIntent, 'atmosphereDetails'> & { preference: string | null };
+
+export function catalogFilterIntent(query: string, context?: string, allowPartial = false): CafeIntent | null {
+  const parsed = parseCatalogFilters(query);
+  const followsPrevious = context && /^(?:con|the con|vay con)\b/.test(foldPlace(query));
+  return parsed && parsed.partial === allowPartial &&
+    (!followsPrevious || parsed.filters.district || parsed.filters.nearMe)
+    ? { ...emptySearch, ...parsed.filters, preference: null }
+    : null;
+}
+
 export async function interpretCafeQuery(
   query: string,
   context?: string,
   locale: 'vi' | 'en' = 'vi',
-): Promise<Omit<ParsedIntent, 'atmosphereDetails'> & { preference: string | null }> {
+): Promise<CafeIntent> {
   const address = simpleAddressQuery(query);
   if (address) {
     const { street, ...location } = address;
@@ -183,6 +195,8 @@ export async function interpretCafeQuery(
     };
   }
   const followUp = resolveSimpleCafeQuery(query, context);
+  const direct = followUp === undefined ? catalogFilterIntent(query, context) : null;
+  if (direct) return direct;
   const result =
     followUp === undefined
       ? await requestCafeChat({
@@ -204,34 +218,18 @@ export async function interpretCafeQuery(
                 'For catalog actions return every schema field. For absent fields use null, false, or [].',
               ].join(' '),
             },
-            ...(context
-              ? []
-              : [
-                  { role: 'user', content: 'Tìm quán gần tôi, 60–90k, yên tĩnh' },
-                  {
-                    role: 'assistant',
-                    content: JSON.stringify({
-                      ...emptySearch,
-                      nearMe: true,
-                      priceMin: 60000,
-                      priceMax: 90000,
-                      vibes: ['quiet'],
-                    }),
-                  },
-                  {
-                    role: 'user',
-                    content: 'Quán gần tôi, dưới 80k, có bàn bên cửa sổ để đọc sách',
-                  },
-                  {
-                    role: 'assistant',
-                    content: JSON.stringify({
-                      ...emptySearch,
-                      nearMe: true,
-                      priceMax: 80000,
-                      atmosphereDetails: 'có bàn bên cửa sổ để đọc sách',
-                    }),
-                  },
-                ]),
+            ...(context ? [] : [
+              { role: 'user' as const, content: 'Quán gần tôi, dưới 80k, có bàn bên cửa sổ để đọc sách' },
+              {
+                role: 'assistant' as const,
+                content: JSON.stringify({
+                  ...emptySearch,
+                  nearMe: true,
+                  priceMax: 80000,
+                  atmosphereDetails: 'có bàn bên cửa sổ để đọc sách',
+                }),
+              },
+            ]),
             {
               role: 'user',
               content: context
@@ -240,6 +238,7 @@ export async function interpretCafeQuery(
             },
           ],
           format: cafeChatSchema(properties),
+          timeout: catalogFilterIntent(query, context, true) ? 6000 : undefined,
         })
       : undefined;
   const intent = JSON.parse(followUp ?? result ?? 'null') as ParsedIntent | null;

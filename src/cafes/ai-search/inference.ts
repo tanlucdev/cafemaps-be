@@ -60,9 +60,10 @@ async function requestWorkersAi<T>(model: string, body: object, timeout: number)
 type ChatOptions = {
   messages: { role: string; content: string }[];
   format: object;
+  timeout?: number;
 };
 
-export async function requestCafeChat({ messages, format }: ChatOptions) {
+export async function requestCafeChat({ messages, format, timeout = 12_000 }: ChatOptions) {
   if (isWorkersAi()) {
     const { response } = await requestWorkersAi<{ response?: unknown }>(
       cloudChatModel,
@@ -72,7 +73,7 @@ export async function requestCafeChat({ messages, format }: ChatOptions) {
         max_tokens: 450,
         temperature: 0,
       },
-      12_000,
+      timeout,
     );
     return typeof response === 'string' ? response : JSON.stringify(response);
   }
@@ -87,7 +88,7 @@ export async function requestCafeChat({ messages, format }: ChatOptions) {
       messages,
       format,
     },
-    12_000,
+    timeout,
   );
   return message?.content;
 }
