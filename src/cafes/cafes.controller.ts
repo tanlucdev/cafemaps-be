@@ -6,6 +6,7 @@ import {
   Header,
   HttpCode,
   Param,
+  ParseEnumPipe,
   Post,
   Query,
   Req,
@@ -20,7 +21,7 @@ import { parseCookies } from '../auth/services/auth-cookie.service';
 import { CafesService } from './cafes.service';
 import { CafeFilterDto } from './dto/cafe-filter.dto';
 import { CafeMapDto } from './dto/cafe-map.dto';
-import { cafeProvinceCodes, cafeProvinces } from './dto/cafe-province-filter.dto';
+import { cafeProvinceCodes, cafeProvinces, type CafeProvinceCode } from './dto/cafe-province-filter.dto';
 import { CafeVotesService } from './cafe-votes.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard';
@@ -178,8 +179,13 @@ export class CafesController {
   @Get('districts')
   @Header('Cache-Control', 'public, max-age=3600, stale-while-revalidate=7200')
   @ApiOperation({ summary: 'List districts that have cafes' })
-  getDistricts(@Query('locale') locale?: string) {
-    return this.cafesService.getDistricts(locale);
+  @ApiQuery({ name: 'provinceCode', enum: cafeProvinceCodes, required: false })
+  getDistricts(
+    @Query('locale') locale?: string,
+    @Query('provinceCode', new ParseEnumPipe(cafeProvinceCodes, { optional: true }))
+    provinceCode?: CafeProvinceCode,
+  ) {
+    return this.cafesService.getDistricts(locale, provinceCode);
   }
 
   @Get('votes/me')

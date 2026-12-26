@@ -69,6 +69,28 @@ test(
       const hiddenUnassigned = await create('unassigned-hidden');
       await prisma.cafe.update({ where: { id: hiddenUnassigned.id }, data: { isHidden: true } });
 
+      const areas = { '01': `${run}-ba-dinh`, '48': `${run}-hai-chau`, '79': `${run}-district-one` };
+      for (const [cafe, district] of [
+        [hanoi, areas['01']], [hanoi2, areas['01']], [danang, areas['48']], [hcm, areas['79']],
+        [unassigned, `${run}-unassigned`], [draft, `${run}-draft`], [hidden, `${run}-hidden`],
+      ] as const) {
+        await prisma.cafe.update({ where: { id: cafe.id }, data: { district } });
+      }
+      for (const [code, district] of Object.entries(areas)) {
+        const catalog: string[] = await request(`/cafes/districts?provinceCode=${code}`);
+        assert.deepEqual(catalog.filter((value) => value.startsWith(run)), [district]);
+        const scoped = await request(`/cafes?provinceCode=${code}&districts=${district}`);
+        assert.equal(scoped.meta.total, code === '01' ? 2 : 1);
+      }
+      const allDistricts: string[] = await request('/cafes/districts');
+      assert.deepEqual(
+        allDistricts.filter((value) => value.startsWith(run)).sort(),
+        [...Object.values(areas), `${run}-unassigned`].sort(),
+      );
+      for (const invalid of ['00', '01,48', '', '01&provinceCode=48']) {
+        await request(`/cafes/districts?provinceCode=${invalid}`, 400);
+      }
+
       const query = `search=${run}&limit=1`;
       const hanoiIds = [hanoi.id, hanoi2.id].sort();
       for (const sort of ['popular', 'rating', 'newest']) {

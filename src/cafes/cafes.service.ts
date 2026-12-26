@@ -1,6 +1,7 @@
 import { createHash } from 'crypto';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import type { CafeProvinceCode } from './dto/cafe-province-filter.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CafeFilterDto } from './dto/cafe-filter.dto';
 import { CafeMapDto } from './dto/cafe-map.dto';
@@ -645,11 +646,12 @@ export class CafesService {
     });
   }
 
-  async getDistricts(locale?: string) {
+  async getDistricts(locale?: string, provinceCode?: CafeProvinceCode) {
     const result = await this.prisma.$queryRaw<{ district: string; districtEn: string | null }[]>`
       SELECT DISTINCT ON (district) district, district_en AS "districtEn"
       FROM cafes
       WHERE is_published AND NOT is_hidden AND district IS NOT NULL
+        ${provinceCode ? Prisma.sql`AND province_code = ${provinceCode} AND btrim(district) <> ''` : Prisma.empty}
       ORDER BY district ASC, (NULLIF(district_en, '') IS NULL) ASC, id ASC
     `;
 
