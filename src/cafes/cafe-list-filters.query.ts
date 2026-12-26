@@ -3,6 +3,8 @@ import { getVietnamTimeAsDate } from './cafes.helpers';
 import type { CafeFilterDto } from './dto/cafe-filter.dto';
 
 export function addCafeListFilters(parts: Prisma.Sql[], filter: CafeFilterDto) {
+  if (filter.provinceCode) parts.push(Prisma.sql`c.province_code = ${filter.provinceCode}`);
+
   const districts = filter.districts?.length
     ? filter.districts
     : filter.district

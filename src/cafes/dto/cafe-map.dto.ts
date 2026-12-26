@@ -12,6 +12,7 @@ export class CafeMapDto extends PickType(CafeFilterDto, [
   'tags',
   'district',
   'districts',
+  'provinceCode',
   'priceRange',
   'openNow',
   'hours',

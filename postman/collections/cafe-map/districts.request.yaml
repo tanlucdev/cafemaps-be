@@ -1,0 +1,17 @@
+$kind: http-request
+name: District catalog by province
+order: 7000
+method: GET
+url: '{{base_url}}/cafes/districts?locale=vi&provinceCode={{province_code}}'
+description: Lists districts of public cafés in one supported city. Omit provinceCode for the existing unscoped catalog.
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Returns distinct, nonblank district names', () => {
+        pm.response.to.have.status(200);
+        const districts = pm.response.json();
+        pm.expect(districts).to.be.an('array');
+        pm.expect(new Set(districts).size).to.equal(districts.length);
+        pm.expect(districts.every(district => typeof district === 'string' && district.trim())).to.equal(true);
+      });

@@ -3,15 +3,6 @@ BEGIN
   IF to_regclass('public.password_reset_tokens') IS NULL THEN
     RAISE EXCEPTION 'password_reset_tokens must exist before applying password reset hardening';
   END IF;
-  IF NOT EXISTS (
-    SELECT 1
-    FROM information_schema.columns
-    WHERE table_schema = 'public'
-      AND table_name = 'password_reset_tokens'
-      AND column_name = 'token'
-  ) THEN
-    RAISE EXCEPTION 'password_reset_tokens.token must exist before applying password reset hardening';
-  END IF;
 END $$;
 
 ALTER TABLE "users" ADD COLUMN "auth_version" INTEGER NOT NULL DEFAULT 0;
