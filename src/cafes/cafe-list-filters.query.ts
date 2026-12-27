@@ -6,6 +6,7 @@ export function addCafeListFilters(
   parts: Prisma.Sql[],
   filter: Pick<
     CafeFilterDto,
+    | 'provinceCode'
     | 'districts'
     | 'district'
     | 'search'
@@ -17,6 +18,8 @@ export function addCafeListFilters(
     | 'openNow'
   >,
 ) {
+  if (filter.provinceCode) parts.push(Prisma.sql`c.province_code = ${filter.provinceCode}`);
+
   const districts = filter.districts?.length
     ? filter.districts
     : filter.district

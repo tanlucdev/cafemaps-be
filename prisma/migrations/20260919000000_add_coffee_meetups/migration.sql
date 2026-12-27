@@ -9,6 +9,16 @@ DROP FUNCTION IF EXISTS public.coffee_meetup_touch_updated_at() CASCADE;
 DROP FUNCTION IF EXISTS public.coffee_meetup_update(uuid, text, text, text, text, text, text, text, text, text, timestamptz, timestamptz, integer) CASCADE;
 DROP FUNCTION IF EXISTS public.coffee_meetup_withdraw_request(uuid, text) CASCADE;
 
+DROP POLICY IF EXISTS "authenticated can create reports" ON "coffee_meetup_reports";
+DROP POLICY IF EXISTS "reporter or organizer can read reports" ON "coffee_meetup_reports";
+DROP POLICY IF EXISTS "authenticated can create requests" ON "coffee_meetup_requests";
+DROP POLICY IF EXISTS "requester or organizer can read requests" ON "coffee_meetup_requests";
+DROP POLICY IF EXISTS "requester or organizer can update requests" ON "coffee_meetup_requests";
+DROP POLICY IF EXISTS "authenticated can create meetups" ON "coffee_meetups";
+DROP POLICY IF EXISTS "organizer can delete meetups" ON "coffee_meetups";
+DROP POLICY IF EXISTS "organizer can manage meetups" ON "coffee_meetups";
+DROP POLICY IF EXISTS "public can read meetups" ON "coffee_meetups";
+
 CREATE TABLE IF NOT EXISTS "coffee_meetups" (
   "id" UUID NOT NULL DEFAULT gen_random_uuid(),
   "cafe_id" UUID NOT NULL,
@@ -159,16 +169,6 @@ ALTER TABLE "coffee_meetup_reports" ADD CONSTRAINT "coffee_meetup_reports_resolv
 ALTER TABLE "coffee_meetups" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "coffee_meetup_requests" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "coffee_meetup_reports" ENABLE ROW LEVEL SECURITY;
-
-DROP POLICY IF EXISTS "authenticated can create reports" ON "coffee_meetup_reports";
-DROP POLICY IF EXISTS "reporter or organizer can read reports" ON "coffee_meetup_reports";
-DROP POLICY IF EXISTS "authenticated can create requests" ON "coffee_meetup_requests";
-DROP POLICY IF EXISTS "requester or organizer can read requests" ON "coffee_meetup_requests";
-DROP POLICY IF EXISTS "requester or organizer can update requests" ON "coffee_meetup_requests";
-DROP POLICY IF EXISTS "authenticated can create meetups" ON "coffee_meetups";
-DROP POLICY IF EXISTS "organizer can delete meetups" ON "coffee_meetups";
-DROP POLICY IF EXISTS "organizer can manage meetups" ON "coffee_meetups";
-DROP POLICY IF EXISTS "public can read meetups" ON "coffee_meetups";
 
 CREATE POLICY "public can read meetups" ON "coffee_meetups" FOR SELECT USING (true);
 CREATE POLICY "authenticated can create meetups" ON "coffee_meetups" FOR INSERT WITH CHECK ("organizer_id" = auth.uid());

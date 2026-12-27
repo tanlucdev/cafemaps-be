@@ -11,8 +11,9 @@ import {
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { CafeProvinceFilterDto } from './cafe-province-filter.dto';
 
-export class CafeFilterDto {
+export class CafeFilterDto extends CafeProvinceFilterDto {
   @ApiPropertyOptional({ enum: ['vi', 'en'], default: 'vi' })
   @IsOptional()
   @IsIn(['vi', 'en'])

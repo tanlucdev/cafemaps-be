@@ -62,6 +62,7 @@ model Cafe {
   slug              String                    @unique
   address           String?
   addressEn         String?                   @map("address_en")
+  provinceCode      String?                   @map("province_code") @db.VarChar(2)
   district          String?
   districtEn        String?                   @map("district_en")
   district_legacy   String?
@@ -124,6 +125,7 @@ model Cafe {
   @@index([tags], map: "idx_cafes_tags", type: Gin)
   @@index([tagsEn], map: "idx_cafes_tags_en", type: Gin)
   @@index([district], map: "idx_cafes_district")
+  @@index([provinceCode], map: "idx_cafes_province_code")
   @@index([districtEn], map: "idx_cafes_district_en")
   @@index([district_legacy], map: "idx_cafes_district_leg")
   @@index([isFeatured, featuredOrder], map: "idx_cafes_featured")

@@ -102,6 +102,7 @@ export class AdminCafesService {
 
     const where: any = {
       isHidden: false,
+      ...(filter.provinceCode && { provinceCode: filter.provinceCode }),
       ...(is_published !== undefined && { isPublished: is_published }),
       ...(is_featured !== undefined && { isFeatured: is_featured }),
       ...(and.length && { AND: and }),
@@ -127,6 +128,7 @@ export class AdminCafesService {
           slug: true,
           address: true,
           addressEn: true,
+          provinceCode: true,
           district: true,
           districtEn: true,
           priceMin: true,

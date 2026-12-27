@@ -1,8 +1,9 @@
 import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsInt, IsOptional, IsString, IsIn, Max, Min } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { CafeProvinceFilterDto } from '../../../cafes/dto/cafe-province-filter.dto';
 
-export class AdminCafeFilterDto {
+export class AdminCafeFilterDto extends CafeProvinceFilterDto {
   @ApiPropertyOptional({ example: 'Quận 1' })
   @IsOptional()
   @IsString()

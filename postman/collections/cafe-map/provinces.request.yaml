@@ -1,0 +1,17 @@
+$kind: http-request
+name: Cafe province catalog
+order: 6000
+method: GET
+url: '{{base_url}}/cafes/provinces'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('The cafe filters share the three supported city codes', () => {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json()).to.deep.equal([
+          { code: '79', name: 'Hồ Chí Minh', slug: 'ho-chi-minh' },
+          { code: '01', name: 'Hà Nội', slug: 'ha-noi' },
+          { code: '48', name: 'Đà Nẵng', slug: 'da-nang' },
+        ]);
+      });
