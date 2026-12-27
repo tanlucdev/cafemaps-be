@@ -1,0 +1,8 @@
+$kind: http-request
+name: late
+order: 2000
+method: GET
+url: "{{baseUrl}}/cafes?hours=open_after_22&limit=9"
+queryParams:
+  hours: "open_after_22"
+  limit: "9"

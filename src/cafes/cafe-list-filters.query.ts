@@ -1,6 +1,8 @@
 import { Prisma } from '@prisma/client';
 import { getVietnamTimeAsDate } from './cafes.helpers';
 import type { CafeFilterDto } from './dto/cafe-filter.dto';
+import { addAmenityFilters } from './amenity-filters';
+import { addNoiseFilter } from './noise-filters';
 
 export function addCafeListFilters(parts: Prisma.Sql[], filter: CafeFilterDto) {
   if (filter.provinceCode) parts.push(Prisma.sql`c.province_code = ${filter.provinceCode}`);
@@ -25,11 +27,24 @@ export function addCafeListFilters(parts: Prisma.Sql[], filter: CafeFilterDto) {
   addDiscoveryArrayFilter(parts, 'vibes', filter.vibes);
   addDiscoveryArrayFilter(parts, 'purposes', filter.purposes);
   addDiscoveryArrayFilter(parts, 'tags', filter.tags);
+  addAmenityFilters(parts, filter.amenities);
+  addNoiseFilter(parts, filter.noiseLevel);
   if (filter.priceRange) {
     const price = discoveryPriceFilter(filter.priceRange);
     if (price !== Prisma.empty) parts.push(price);
   }
-  if (filter.hours === 'open_at_7') parts.push(Prisma.sql`c.opening_time = TIME '07:00:00'`);
+  if (filter.hours === 'open_at_7')
+    parts.push(Prisma.sql`(
+    c.opening_time IS NOT NULL AND c.closing_time IS NOT NULL AND (
+      c.opening_time = c.closing_time
+      OR (c.opening_time <= TIME '07:00:00' AND c.closing_time > TIME '07:00:00')
+      OR (c.closing_time < c.opening_time AND (c.opening_time <= TIME '07:00:00' OR c.closing_time > TIME '07:00:00'))
+    ))`);
+  if (filter.hours === 'open_after_22')
+    parts.push(Prisma.sql`(
+    c.opening_time IS NOT NULL AND c.closing_time IS NOT NULL AND (
+      c.opening_time = c.closing_time OR c.closing_time > TIME '22:00:00' OR c.closing_time < c.opening_time
+    ))`);
   if (filter.hours === 'open_24h') parts.push(Prisma.sql`c.opening_time = c.closing_time`);
   if (filter.openNow) {
     const now = Prisma.sql`${getVietnamTimeAsDate().toISOString().slice(11, 19)}::time`;

@@ -8,12 +8,45 @@ import {
   IsIn,
   IsBoolean,
   IsNumber,
+  ArrayNotEmpty,
+  ArrayMaxSize,
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { CafeProvinceFilterDto } from './cafe-province-filter.dto';
 
+import { AMENITY_KEYS, type AmenityKey } from '../amenity-filters';
+import { NOISE_LEVELS, type NoiseLevel } from '../noise-filters';
+
 export class CafeFilterDto extends CafeProvinceFilterDto {
+  @ApiPropertyOptional({
+    enum: [...NOISE_LEVELS],
+    description: 'Explicit noise label; missing data never implies moderate.',
+  })
+  @IsOptional()
+  @IsIn([...NOISE_LEVELS])
+  noiseLevel?: NoiseLevel;
+
+  @ApiPropertyOptional({
+    example: 'wifi,power_outlets',
+    description: 'Required amenity keys, comma-separated. All selected amenities must match.',
+    enum: [...AMENITY_KEYS],
+    isArray: true,
+  })
+  @IsOptional()
+  @Transform(({ value }) => {
+    const items = typeof value === 'string' ? value.split(',') : value;
+    return Array.isArray(items) && items.length <= 6
+      ? [...new Set(items.map((item) => (typeof item === 'string' ? item.trim() : item)))]
+      : items;
+  })
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(6)
+  @IsString({ each: true })
+  @IsIn([...AMENITY_KEYS], { each: true })
+  amenities?: AmenityKey[];
+
   @ApiPropertyOptional({ enum: ['vi', 'en'], default: 'vi' })
   @IsOptional()
   @IsIn(['vi', 'en'])
@@ -104,14 +137,14 @@ export class CafeFilterDto extends CafeProvinceFilterDto {
   openNow?: boolean;
 
   @ApiPropertyOptional({
-    enum: ['open_at_7', 'open_24h'],
+    enum: ['open_at_7', 'open_after_22', 'open_24h'],
     description:
-      'open_at_7 opens exactly at 07:00; open_24h has matching opening and closing times.',
+      'open_at_7 serves at 07:00, including earlier opening; open_after_22 serves after 22:00, including overnight and 24h; open_24h has matching non-null opening and closing times.',
   })
   @IsOptional()
   @Transform(({ value }) => (value === 'from_7' ? 'open_at_7' : value))
-  @IsIn(['open_at_7', 'open_24h'])
-  hours?: 'open_at_7' | 'open_24h';
+  @IsIn(['open_at_7', 'open_after_22', 'open_24h'])
+  hours?: 'open_at_7' | 'open_after_22' | 'open_24h';
 
   @ApiPropertyOptional({ example: 'quiet,vintage', description: 'Comma-separated vibes' })
   @IsOptional()

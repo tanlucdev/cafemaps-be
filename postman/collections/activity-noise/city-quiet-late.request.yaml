@@ -1,0 +1,19 @@
+$kind: http-request
+name: city-quiet-late
+order: 12000
+method: GET
+url: "{{baseUrl}}/cafes?provinceCode=79&noiseLevel=quiet&hours=open_after_22&amenities=wifi&limit=9"
+queryParams:
+  provinceCode: "79"
+  noiseLevel: "quiet"
+  hours: "open_after_22"
+  amenities: "wifi"
+  limit: "9"
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('City-scoped deep filtering returns real matches', () => {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json().meta.total).to.be.above(0);
+      });

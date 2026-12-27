@@ -1,0 +1,7 @@
+$kind: http-request
+name: invalid-noise
+order: 10000
+method: GET
+url: "{{baseUrl}}/cafes?noiseLevel=unknown"
+queryParams:
+  noiseLevel: "unknown"

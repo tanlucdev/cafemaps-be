@@ -1,0 +1,10 @@
+$kind: http-request
+name: combo-rating
+order: 8000
+method: GET
+url: "{{baseUrl}}/cafes?limit=9&locale=vi&amenities=wifi,power_outlets&sort=rating"
+queryParams:
+  limit: "9"
+  locale: "vi"
+  amenities: "wifi,power_outlets"
+  sort: "rating"

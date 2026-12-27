@@ -1,0 +1,9 @@
+$kind: http-request
+name: quiet-late
+order: 7000
+method: GET
+url: "{{baseUrl}}/cafes?noiseLevel=quiet&hours=open_after_22&limit=9"
+queryParams:
+  noiseLevel: "quiet"
+  hours: "open_after_22"
+  limit: "9"

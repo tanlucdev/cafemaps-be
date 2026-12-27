@@ -10,6 +10,8 @@ export class CafeMapDto extends PickType(CafeFilterDto, [
   'purposes',
   'vibes',
   'tags',
+  'amenities',
+  'noiseLevel',
   'district',
   'districts',
   'provinceCode',

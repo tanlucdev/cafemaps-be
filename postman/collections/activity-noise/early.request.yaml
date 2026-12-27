@@ -1,0 +1,8 @@
+$kind: http-request
+name: early
+order: 1000
+method: GET
+url: "{{baseUrl}}/cafes?hours=open_at_7&limit=9"
+queryParams:
+  hours: "open_at_7"
+  limit: "9"

@@ -1,0 +1,13 @@
+$kind: http-request
+name: map-combo
+order: 11000
+method: GET
+url: "{{baseUrl}}/cafes/map?limit=9&locale=vi&amenities=wifi,power_outlets&west=106&south=10&east=108&north=12"
+queryParams:
+  limit: "9"
+  locale: "vi"
+  amenities: "wifi,power_outlets"
+  west: "106"
+  south: "10"
+  east: "108"
+  north: "12"

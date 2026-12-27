@@ -1,0 +1,8 @@
+$kind: http-request
+name: quiet
+order: 4000
+method: GET
+url: "{{baseUrl}}/cafes?noiseLevel=quiet&limit=9"
+queryParams:
+  noiseLevel: "quiet"
+  limit: "9"

@@ -1,0 +1,39 @@
+$kind: collection
+name: Required amenities (local real database)
+variables:
+  baseUrl: http://127.0.0.1:3026/api
+scripts:
+  - type: http:afterResponse
+    language: text/javascript
+    code: |-
+      const invalid = pm.info.requestName.startsWith('invalid-');
+      pm.test('Expected status', () => pm.response.to.have.status(invalid ? 400 : 200));
+      if (!invalid) {
+        const body = pm.response.json();
+        pm.test('Data array', () => pm.expect(body.data).to.be.an('array'));
+        if (!pm.info.requestName.startsWith('map-')) {
+          pm.test('Global total and private cache', () => {
+            pm.expect(body.meta.total).to.be.a('number');
+            pm.expect(pm.response.headers.get('Cache-Control')).to.equal('private, no-store');
+          });
+          console.log(pm.info.requestName, body.meta.total);
+          if (pm.info.requestName === 'baseline') pm.collectionVariables.set('baselineTotal', body.meta.total);
+          else pm.test('Filtering cannot broaden the baseline', () => pm.expect(body.meta.total).to.be.at.most(Number(pm.collectionVariables.get('baselineTotal'))));
+          if (pm.info.requestName === 'combo-popular') pm.collectionVariables.set('comboTotal', body.meta.total);
+          if (pm.info.requestName === 'combo-rating' || pm.info.requestName === 'combo-newest') {
+            pm.test('Sort preserves matched total', () => pm.expect(body.meta.total).to.equal(Number(pm.collectionVariables.get('comboTotal'))));
+          }
+          const keys = (pm.request.url.query.get('amenities') || '').split(',').filter(Boolean);
+          const aliases = {
+            wifi: ['wifi', 'wi-fi', 'wi fi'], power_outlets: ['ổ cắm', 'ổ cắm điện', 'power outlets', 'power outlet', 'outlets'],
+            air_conditioning: ['điều hoà', 'điều hòa', 'máy lạnh', 'air conditioning', 'air-conditioned'], parking: ['chỗ đậu xe', 'chỗ gửi xe', 'parking'],
+            pet_friendly: ['thú cưng', 'pet-friendly', 'pet friendly', 'cho mang thú cưng'], private_space: ['không gian riêng', 'private space', 'phòng riêng', 'private room']
+          };
+          pm.test('Every returned cafe has every required amenity', () => {
+            for (const cafe of body.data) {
+              const values = [...(cafe.amenities || []), ...(cafe.amenitiesEn || [])].map(v => v.trim().toLowerCase());
+              for (const key of keys) pm.expect(values.some(value => aliases[key].includes(value)), cafe.id + ': ' + key).to.equal(true);
+            }
+          });
+        }
+      }

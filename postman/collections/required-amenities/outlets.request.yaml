@@ -1,0 +1,9 @@
+$kind: http-request
+name: outlets
+order: 2000
+method: GET
+url: "{{baseUrl}}/cafes?limit=9&locale=vi&amenities=power_outlets"
+queryParams:
+  limit: "9"
+  locale: "vi"
+  amenities: "power_outlets"

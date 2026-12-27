@@ -1,0 +1,7 @@
+$kind: http-request
+name: invalid-hours
+order: 11000
+method: GET
+url: "{{baseUrl}}/cafes?hours=unknown"
+queryParams:
+  hours: "unknown"

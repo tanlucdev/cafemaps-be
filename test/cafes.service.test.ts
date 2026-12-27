@@ -340,7 +340,7 @@ test('guest list returns fifteen filtered previews across pages', async () => {
   });
 });
 
-test('opening hours filter contract accepts legacy input, filters both modes, rejects invalid input', async () => {
+test('activity contract accepts legacy input, uses interval boundaries and rejects invalid input', async () => {
   const pipe = new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true });
   const legacy = await pipe.transform(
     { hours: 'from_7' },
@@ -355,7 +355,7 @@ test('opening hours filter contract accepts legacy input, filters both modes, re
   const { service } = createService({
     prisma: {
       cafe: {
-        fields: { closingTime: 'closingTime' },
+        fields: { openingTime: 'openingTime', closingTime: 'closingTime' },
         findMany: async (args: any) => {
           queries.push(args);
           return [];
@@ -366,14 +366,18 @@ test('opening hours filter contract accepts legacy input, filters both modes, re
   });
   await service.findAll({ hours: legacy.hours, sort: 'rating' });
   await service.findAll({ hours: 'open_24h', sort: 'rating' });
+  await service.findAll({ hours: 'open_after_22', sort: 'rating' });
 
-  assert.deepEqual(
-    queries.map((query) => query.where.AND),
-    [
-      [{ openingTime: { equals: new Date('1970-01-01T07:00:00.000Z') } }],
-      [{ openingTime: { equals: 'closingTime' } }],
-    ],
-  );
+  const [early, fullDay, late] = queries.map((query) => query.where.AND[0]);
+  const seven = new Date('1970-01-01T07:00:00.000Z');
+  assert.deepEqual(early.openingTime, { not: null });
+  assert.deepEqual(early.closingTime, { not: null });
+  assert.deepEqual(early.OR[1], { AND: [{ openingTime: { lte: seven } }, { closingTime: { gt: seven } }] });
+  assert.equal(early.OR[0].closingTime.equals, 'openingTime');
+  assert.deepEqual(early.OR[2].AND[1], { OR: [{ openingTime: { lte: seven } }, { closingTime: { gt: seven } }] });
+  assert.deepEqual(fullDay, { openingTime: { not: null, equals: 'closingTime' }, closingTime: { not: null } });
+  assert.equal(late.OR[1].closingTime.gt.toISOString(), '1970-01-01T22:00:00.000Z');
+  assert.deepEqual(late.OR[2], { closingTime: { lt: 'openingTime' } });
 });
 
 test('popular fetches only page IDs and preserves SQL order and counts', async () => {

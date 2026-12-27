@@ -1,0 +1,9 @@
+$kind: http-request
+name: invalid-empty
+order: 14000
+method: GET
+url: "{{baseUrl}}/cafes?limit=9&locale=vi&amenities="
+queryParams:
+  limit: "9"
+  locale: "vi"
+  amenities: ""

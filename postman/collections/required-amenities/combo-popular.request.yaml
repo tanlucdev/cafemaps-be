@@ -1,0 +1,9 @@
+$kind: http-request
+name: combo-popular
+order: 7000
+method: GET
+url: "{{baseUrl}}/cafes?limit=9&locale=vi&amenities=wifi,power_outlets"
+queryParams:
+  limit: "9"
+  locale: "vi"
+  amenities: "wifi,power_outlets"
