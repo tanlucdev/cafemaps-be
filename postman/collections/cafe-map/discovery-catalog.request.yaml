@@ -1,0 +1,24 @@
+$kind: http-request
+name: Public discovery catalog
+order: 7000
+method: GET
+url: '{{base_url}}/cafes/discovery/catalog?provinceCode=79&locale=vi'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Catalog is complete and contains only public discovery fields', () => {
+        pm.response.to.have.status(200);
+        const catalog = pm.response.json();
+        pm.expect(catalog.version).to.equal(1);
+        pm.expect(catalog.provinceCode).to.equal('79');
+        pm.expect(catalog.locale).to.equal('vi');
+        pm.expect(catalog.total).to.equal(catalog.rows.length);
+        pm.expect(catalog.rows.length).to.be.at.most(1200);
+        for (const { cafe } of catalog.rows) {
+          for (const key of ['images', 'menuImages', 'googlePlaceId', 'email', 'userId', 'hasUserVote', 'detailPassExpiresAt']) {
+            pm.expect(cafe).not.to.have.property(key);
+          }
+        }
+        pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store');
+      });

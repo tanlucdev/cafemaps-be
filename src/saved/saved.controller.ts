@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  Header,
   Post,
   Delete,
   Param,
@@ -28,12 +29,14 @@ export class SavedController {
   constructor(private readonly savedService: SavedService) {}
 
   @Get()
+  @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Get saved cafes' })
   getSaved(@CurrentUser() user: any, @Query('locale') locale?: string) {
     return this.savedService.getSaved(user.id, locale);
   }
 
   @Get('collections')
+  @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: "List user's collections" })
   getCollections(@CurrentUser() user: any) {
     return this.savedService.getCollections(user.id);
