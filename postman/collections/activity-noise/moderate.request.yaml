@@ -1,8 +1,0 @@
-$kind: http-request
-name: moderate
-order: 5000
-method: GET
-url: "{{baseUrl}}/cafes?noiseLevel=moderate&limit=9"
-queryParams:
-  noiseLevel: "moderate"
-  limit: "9"

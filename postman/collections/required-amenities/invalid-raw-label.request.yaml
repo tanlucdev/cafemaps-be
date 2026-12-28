@@ -1,9 +1,0 @@
-$kind: http-request
-name: invalid-raw-label
-order: 13000
-method: GET
-url: "{{baseUrl}}/cafes?limit=9&locale=vi&amenities=WiFi"
-queryParams:
-  limit: "9"
-  locale: "vi"
-  amenities: "WiFi"

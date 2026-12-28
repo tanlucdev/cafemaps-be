@@ -1,9 +1,0 @@
-$kind: http-request
-name: private-space
-order: 6000
-method: GET
-url: "{{baseUrl}}/cafes?limit=9&locale=vi&amenities=private_space"
-queryParams:
-  limit: "9"
-  locale: "vi"
-  amenities: "private_space"

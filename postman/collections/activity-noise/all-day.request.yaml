@@ -1,8 +1,0 @@
-$kind: http-request
-name: all-day
-order: 3000
-method: GET
-url: "{{baseUrl}}/cafes?hours=open_24h&limit=9"
-queryParams:
-  hours: "open_24h"
-  limit: "9"

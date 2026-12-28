@@ -1,8 +1,0 @@
-$kind: http-request
-name: baseline
-order: 0
-method: GET
-url: "{{baseUrl}}/cafes?limit=9&locale=vi"
-queryParams:
-  limit: "9"
-  locale: "vi"

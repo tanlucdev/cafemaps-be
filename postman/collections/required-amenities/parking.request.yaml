@@ -1,9 +1,0 @@
-$kind: http-request
-name: parking
-order: 4000
-method: GET
-url: "{{baseUrl}}/cafes?limit=9&locale=vi&amenities=parking"
-queryParams:
-  limit: "9"
-  locale: "vi"
-  amenities: "parking"

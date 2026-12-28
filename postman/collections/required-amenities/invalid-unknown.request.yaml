@@ -1,9 +1,0 @@
-$kind: http-request
-name: invalid-unknown
-order: 12000
-method: GET
-url: "{{baseUrl}}/cafes?limit=9&locale=vi&amenities=unknown"
-queryParams:
-  limit: "9"
-  locale: "vi"
-  amenities: "unknown"

@@ -1,8 +1,0 @@
-$kind: http-request
-name: lively
-order: 6000
-method: GET
-url: "{{baseUrl}}/cafes?noiseLevel=lively&limit=9"
-queryParams:
-  noiseLevel: "lively"
-  limit: "9"

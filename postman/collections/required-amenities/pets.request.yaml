@@ -1,9 +1,0 @@
-$kind: http-request
-name: pets
-order: 5000
-method: GET
-url: "{{baseUrl}}/cafes?limit=9&locale=vi&amenities=pet_friendly"
-queryParams:
-  limit: "9"
-  locale: "vi"
-  amenities: "pet_friendly"
