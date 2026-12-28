@@ -6,9 +6,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CafeFilterDto } from './dto/cafe-filter.dto';
 import { CafeMapDto } from './dto/cafe-map.dto';
 import { addCafeListFilters, cafeRadiusFilter } from './cafe-list-filters.query';
+import { noiseWhere } from './noise-filters';
 import { findCafeMapPins } from './cafe-map.query';
 import { RouteDistanceService } from './route-distance.service';
 import { serializeLocalizedCafe } from './cafe.mapper';
+import { amenityWhere } from './amenity-filters';
 import {
   cafeListSelect,
   cafeOrderBy,
@@ -134,7 +136,7 @@ export class CafesService {
 
     if (!sort || sort === 'popular') return this.findAllPopular(filter, page, limit, user);
 
-    const and: any[] = [];
+    const and: any[] = [...amenityWhere(filter.amenities), ...noiseWhere(filter.noiseLevel)];
     const selectedDistricts = districts?.length ? districts : district ? [district] : [];
     if (selectedDistricts.length) {
       and.push({
@@ -164,7 +166,10 @@ export class CafesService {
     if (tags?.length) {
       and.push({ OR: [{ tags: { hasSome: tags } }, { tagsEn: { hasSome: tags } }] });
     }
-    if (hours) and.push(hoursWhere(hours, this.prisma.cafe.fields.closingTime));
+    if (hours)
+      and.push(
+        hoursWhere(hours, this.prisma.cafe.fields.openingTime, this.prisma.cafe.fields.closingTime),
+      );
 
     const where: any = {
       isPublished: true,

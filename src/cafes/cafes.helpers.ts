@@ -146,7 +146,22 @@ export function openNowWhere(openingTimeField: any, now = getVietnamTimeAsDate()
   };
 }
 
-export function hoursWhere(hours: CafeFilterDto['hours'], closingTimeField: any) {
-  if (hours === 'open_24h') return { openingTime: { equals: closingTimeField } };
-  return { openingTime: { equals: new Date('1970-01-01T07:00:00.000Z') } };
+export function hoursWhere(
+  hours: CafeFilterDto['hours'],
+  openingTimeField: any,
+  closingTimeField: any,
+) {
+  if (hours === 'open_at_7')
+    return openNowWhere(openingTimeField, new Date('1970-01-01T07:00:00.000Z'));
+  if (hours === 'open_after_22')
+    return {
+      openingTime: { not: null },
+      closingTime: { not: null },
+      OR: [
+        { openingTime: { equals: closingTimeField } },
+        { closingTime: { gt: new Date('1970-01-01T22:00:00.000Z') } },
+        { closingTime: { lt: openingTimeField } },
+      ],
+    };
+  return { openingTime: { not: null, equals: closingTimeField }, closingTime: { not: null } };
 }
