@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { CafeProvinceCode } from './dto/cafe-province-filter.dto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -21,6 +21,7 @@ import {
   priceRangeToFilter,
 } from './cafes.helpers';
 import { CafeVotesService } from './cafe-votes.service';
+import { catalogFields } from './discovery-catalog';
 
 const publicCafeWhere = { isPublished: true, isHidden: false };
 const detailMediaSelect = {
@@ -205,6 +206,50 @@ export class CafesService {
     );
 
     return cafePage(data, total, page, limit, user);
+  }
+
+  async getDiscoveryCatalog(provinceCode: CafeProvinceCode, locale: 'vi' | 'en') {
+    // ponytail: refuse an oversized city instead of exporting a partial catalog.
+    const maxRows = 1200;
+    const generatedAt = Date.now();
+    const rows = await this.prisma.$transaction(async (db) => {
+      const ranks = await db.$queryRaw<{
+        total: number;
+        id: string | null;
+        weeklyVoteCount: number;
+        voteCount: number;
+        ratingRank: number;
+        newestRank: number;
+        search: Array<string | null>;
+      }[]>(popularPageQuery({ provinceCode }, 0, maxRows, true));
+      if ((ranks[0]?.total ?? 0) > maxRows) throw new PayloadTooLargeException();
+      const ids = ranks.flatMap(({ id }) => id ? [id] : []);
+      if (!ids.length) return [];
+      const cafes = await db.cafe.findMany({
+        where: { ...publicCafeWhere, provinceCode, id: { in: ids } },
+        select: cafeListSelect,
+      });
+      const byId = new Map(cafes.map((cafe) => [cafe.id, cafe]));
+      return ranks.map((rank) => {
+        const cafe = byId.get(rank.id!);
+        if (!cafe) throw new Error('Incomplete discovery catalog');
+        const crop = cafe.coverImageCrop;
+        const coverImageCrop = crop && typeof crop === 'object' && !Array.isArray(crop) &&
+          typeof crop.x === 'number' && typeof crop.y === 'number'
+          ? { x: crop.x, y: crop.y }
+          : null;
+        return {
+          cafe: this.serializeListCafe({ ...cafe, coverImageCrop }, locale, rank.weeklyVoteCount, rank.voteCount),
+          ratingRank: rank.ratingRank,
+          newestRank: rank.newestRank,
+          search: rank.search.filter((field): field is string => Boolean(field)),
+          ...catalogFields(cafe),
+        };
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    const catalog = { version: 1, provinceCode, locale, generatedAt, total: rows.length, rows };
+    if (Buffer.byteLength(JSON.stringify(catalog)) > 768 * 1024) throw new PayloadTooLargeException();
+    return catalog;
   }
 
   private async findAllPopular(
@@ -790,7 +835,7 @@ function discoveryWhere(filter: CafeFilterDto) {
   return Prisma.join(parts, ' AND ');
 }
 
-function popularPageQuery(filter: CafeFilterDto, offset: number, limit: number) {
+function popularPageQuery(filter: CafeFilterDto, offset: number, limit: number, catalog = false) {
   const parts = [Prisma.sql`c.is_published = true AND c.is_hidden = false`];
   addCafeListFilters(parts, filter);
   if (filter.chainId) parts.push(Prisma.sql`c.chain_id = ${filter.chainId}::uuid`);
@@ -804,15 +849,25 @@ function popularPageQuery(filter: CafeFilterDto, offset: number, limit: number) 
   return Prisma.sql`
     WITH matched AS (
       SELECT c.id, c.view_count, c.is_featured, c.featured_order, c.created_at
+        ${catalog ? Prisma.sql`, c.rating, ARRAY[
+          lower(c.name), lower(c.name_en), lower(c.address), lower(c.address_en),
+          lower(c.one_liner), lower(c.one_liner_en)
+        ] AS search` : Prisma.empty}
       FROM cafes c
       WHERE ${Prisma.join(parts, ' AND ')}
+      ${catalog ? Prisma.sql`LIMIT ${limit + 1}` : Prisma.empty}
     )
     SELECT totals.total, ranked.id, COALESCE(ranked.weekly_vote_count, 0) AS "weeklyVoteCount",
       COALESCE(ranked.vote_count, 0) AS "voteCount"
+      ${catalog ? Prisma.sql`, ranked."ratingRank", ranked."newestRank", ranked.search` : Prisma.empty}
     FROM (SELECT COUNT(*)::int AS total FROM matched) totals
     LEFT JOIN (
       SELECT matched.*, votes.weekly_vote_count, votes.vote_count,
         (SELECT COUNT(*) FROM saved_cafes s WHERE s.cafe_id = matched.id) AS saved_count
+        ${catalog ? Prisma.sql`,
+          row_number() OVER (ORDER BY rating DESC NULLS LAST, is_featured DESC, featured_order ASC NULLS LAST, created_at DESC, id ASC)::int AS "ratingRank",
+          row_number() OVER (ORDER BY created_at DESC, id ASC)::int AS "newestRank"
+        ` : Prisma.empty}
       FROM matched
       CROSS JOIN LATERAL (
         SELECT COUNT(*)::int AS vote_count,

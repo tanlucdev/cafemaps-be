@@ -5,6 +5,7 @@ import {
   Get,
   Header,
   HttpCode,
+  NotFoundException,
   Param,
   ParseEnumPipe,
   Post,
@@ -49,6 +50,19 @@ export class CafesController {
   @ApiOperation({ summary: 'List cafes with filters and pagination' })
   findAll(@Query() filter: CafeFilterDto, @CurrentUser() user?: { id: string }) {
     return this.cafesService.findAll(filter, user);
+  }
+
+  @Get('discovery/catalog')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Complete public discovery catalog for one city and locale' })
+  @ApiQuery({ name: 'provinceCode', enum: cafeProvinceCodes })
+  @ApiQuery({ name: 'locale', enum: ['vi', 'en'] })
+  getDiscoveryCatalog(
+    @Query('provinceCode', new ParseEnumPipe(cafeProvinceCodes)) provinceCode: CafeProvinceCode,
+    @Query('locale', new ParseEnumPipe(['vi', 'en'])) locale: 'vi' | 'en',
+  ) {
+    if (process.env.DISCOVERY_CATALOG_ENABLED !== 'true') throw new NotFoundException();
+    return this.cafesService.getDiscoveryCatalog(provinceCode, locale);
   }
 
   @Get('provinces')
