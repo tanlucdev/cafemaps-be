@@ -4,7 +4,22 @@ import type { CafeFilterDto } from './dto/cafe-filter.dto';
 import { addAmenityFilters } from './amenity-filters';
 import { addNoiseFilter } from './noise-filters';
 
-export function addCafeListFilters(parts: Prisma.Sql[], filter: CafeFilterDto) {
+export function addCafeListFilters(
+  parts: Prisma.Sql[],
+  filter: Pick<
+    CafeFilterDto,
+    | 'provinceCode'
+    | 'districts'
+    | 'district'
+    | 'search'
+    | 'vibes'
+    | 'purposes'
+    | 'tags'
+    | 'priceRange'
+    | 'hours'
+    | 'openNow'
+  >,
+) {
   if (filter.provinceCode) parts.push(Prisma.sql`c.province_code = ${filter.provinceCode}`);
 
   const districts = filter.districts?.length

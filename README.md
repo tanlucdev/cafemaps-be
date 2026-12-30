@@ -176,3 +176,26 @@ test/      Node test-runner suites
 ## License
 
 MIT
+
+### Cafe AI search beta
+
+1. Run [Ollama](https://ollama.com/download) on the backend host or on a reachable private host. Start it with `OLLAMA_NO_CLOUD=1 ollama serve` to keep inference local.
+2. Run `ollama pull qwen3:4b-instruct-2507-q4_K_M` and `ollama pull qwen3-embedding:0.6b` on the Ollama host. Inference uses local compute and requires no OpenAI API key.
+3. Apply the database migration with `npx prisma migrate deploy` on the existing CafeMaps database. Set `CAFE_AI_OLLAMA_URL` if Ollama is reachable at an address other than `http://127.0.0.1:11434`.
+4. Run `npm run cafes:ai:index` to create local embeddings for public cafe profiles. The indexer skips unchanged profiles and replaces vectors created by the earlier model. Search uses the filter fallback for stale or unindexed profiles. With the beta enabled, the backend refreshes the index hourly.
+5. Enable `CAFE_AI_SEARCH_ENABLED=true` on the backend and build the frontend with `NEXT_PUBLIC_CAFE_AI_SEARCH_ENABLED=true`. Keep the inference endpoint on a private network. The single-instance beta caps search at 60 requests per minute.
+6. Run the `postman/collections/cafe-ai-search` collection against the enabled backend. Set `base_url` and supply `plus_token` from a signed-in account with an active Cafe Maps Plus pass.
+
+Ollama receives the query text, extracted preference, and public profile text. Browser coordinates stay in CafeMaps. For a hosted deployment, Ollama must run on a host reachable from that backend. Allow extra time for the first request while Ollama loads the models. To preload the parser, send `{"model":"qwen3:4b-instruct-2507-q4_K_M","messages":[],"keep_alive":"30m"}` to the Ollama `/api/chat` endpoint. Measure cold and warm mobile response times on the deployment hardware before rolling out the beta.
+
+For a local preview against the deployed catalog, set `CAFE_AI_CATALOG_DATABASE_URL` to a production read connection and keep `DATABASE_URL` on your local index database. Apply the AI embeddings and street cache migrations to a dedicated local index database. To test Plus locally, use a local database with Cafe Maps user and entitlement tables. Point both `API_URL` and `CAFE_AI_SEARCH_API_URL` to the same local backend so sign-in, Plus status and Ask AI use the same session.
+
+#### Workers AI production beta
+
+Use an account on the Cloudflare Workers Free plan. Configure `CAFE_AI_PROVIDER=cloudflare`, `CLOUDFLARE_ACCOUNT_ID`, and a Render secret `CLOUDFLARE_WORKERS_AI_TOKEN` with Workers AI access scoped to that account. Keep `CAFE_AI_CATALOG_DATABASE_URL` unset for a single production database. Deploy the backend on Render with `CAFE_AI_SEARCH_ENABLED=true`. The Render start command applies pending migrations. Verify that the API returns 401 for guests, 403 for signed-in users without active Plus, and 200 for active Plus users. Verify one Workers AI chat and one preference search before setting `NEXT_PUBLIC_CAFE_AI_SEARCH_ENABLED=true` in Vercel Production and redeploying. Leave the frontend's `CAFE_AI_SEARCH_API_URL` unset in production.
+
+The backend runs Llama 3.3 70B Instruct FP8 Fast for chat and Qwen3 Embedding 0.6B for retrieval. It rebuilds the index in the background at startup and continues refreshing hourly. The first pass replaces any local vectors under a separate model identifier. Until a profile has a current Workers AI vector, the search can use the database filters. Cloudflare error `3036` pauses AI calls until the daily reset at 00:00 UTC. Standard cafe search remains available. Ask AI requests require an authenticated user with an active Cafe Maps Plus pass.
+
+Explicit cafe filters such as district, budget, opening status, and power outlets run against the catalog without inference. If inference fails for a request with supported filters and an unverified ambience preference, the assistant can show filter results and indicate that the preference was not checked.
+
+Set `CAFE_AI_NOMINATIM_SEARCH_URL` to enable street-distance lookup. Replicas must use the same `DATABASE_URL` so cached street geometries and the lookup lease are shared. Apply the street cache migration before enabling the endpoint. For the public endpoint, follow the [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/), including the application-wide request limit and attribution.

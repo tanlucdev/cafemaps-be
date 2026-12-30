@@ -1,0 +1,20 @@
+$kind: http-request
+name: Answer a coffee question without searching the catalog
+order: 4000
+method: POST
+url: '{{base_url}}/cafes/ai-search'
+body:
+  type: json
+  content: |-
+    {"query":"Cold brew khác cà phê đá như thế nào?","locale":"vi"}
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('General coffee knowledge returns a text reply', () => {
+        pm.response.to.have.status(200);
+        const body = pm.response.json();
+        pm.expect(body.status).to.equal('chat');
+        pm.expect(body.message).to.be.a('string').and.not.empty;
+        pm.expect(body).not.to.have.property('cafes');
+      });

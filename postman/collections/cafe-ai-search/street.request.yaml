@@ -1,0 +1,20 @@
+$kind: http-request
+name: Search a named street without requesting browser location
+order: 4500
+method: POST
+url: '{{base_url}}/cafes/ai-search'
+body:
+  type: json
+  content: |-
+    {"query":"có quán nào gần điẹn biên phủ không","locale":"vi"}
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('A named street is searched in the catalog by address', () => {
+        pm.response.to.have.status(200);
+        const body = pm.response.json();
+        pm.expect(body.status).to.equal('results');
+        pm.expect(body.applied.place).to.be.a('string').and.not.empty;
+        pm.expect(body.applied.radiusKm).to.equal(null);
+      });

@@ -1,0 +1,18 @@
+$kind: http-request
+name: Require sign-in for cafe AI chat
+order: 7500
+method: POST
+url: '{{base_url}}/cafes/ai-search'
+auth:
+  type: noauth
+body:
+  type: json
+  content: |-
+    {"query":"CafeMaps có bao nhiêu quán cà phê?","locale":"vi"}
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('An anonymous request is rejected', () => {
+        pm.response.to.have.status(401);
+      });

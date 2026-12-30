@@ -1,0 +1,27 @@
+$kind: http-request
+name: Search by district, budget and power outlets without inference
+order: 6500
+method: POST
+url: '{{base_url}}/cafes/ai-search'
+body:
+  type: json
+  content: |-
+    {"query":"Có quán nào ở Quận 1, giá 50–100k, có ổ cắm không?","locale":"vi"}
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('The direct catalog search applies all requested filters', () => {
+        pm.response.to.have.status(200);
+        const body = pm.response.json();
+        pm.expect(body.status).to.equal('results');
+        pm.expect(body.mode).to.equal('filters');
+        pm.expect(body.applied.district).to.equal('Quận 1');
+        pm.expect(body.applied.priceMin).to.equal(50000);
+        pm.expect(body.applied.priceMax).to.equal(100000);
+        pm.expect(body.applied.requiresPowerOutlet).to.equal(true);
+        body.cafes.forEach((cafe) => {
+          pm.expect(cafe.priceMin).to.be.at.least(50000);
+          pm.expect(cafe.priceMax).to.be.at.most(100000);
+        });
+      });
