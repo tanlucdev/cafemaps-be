@@ -240,7 +240,8 @@ export class AdminCafesService {
       `;
     }
 
-    await this.revalidate.trigger(cafe.slug || existing.slug);
+    await this.revalidate.trigger(cafe.slug || existing.slug,
+      !cafe.isPublished || cafe.slug !== existing.slug ? 'remove' : 'refresh');
     return cafe;
   }
 
@@ -259,7 +260,7 @@ export class AdminCafesService {
       if (result.count !== ids.length) throw new ConflictException('Cafe selection changed');
       return { count: result.count };
     });
-    await this.revalidate.trigger();
+    await this.revalidate.trigger(undefined, 'remove');
     return result;
   }
 
@@ -269,7 +270,7 @@ export class AdminCafesService {
       where: { id },
       data: { isPublished: !cafe.isPublished },
     });
-    await this.revalidate.trigger(updated.slug || cafe.slug);
+    await this.revalidate.trigger(updated.slug || cafe.slug, updated.isPublished ? 'refresh' : 'remove');
     return updated;
   }
 

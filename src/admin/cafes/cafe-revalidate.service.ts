@@ -5,7 +5,7 @@ import { ConfigService } from '@nestjs/config';
 export class CafeRevalidateService {
   constructor(private config: ConfigService) {}
 
-  async trigger(slug?: string | null) {
+  async trigger(slug?: string | null, discovery: 'refresh' | 'remove' = 'refresh') {
     const url = this.config.get<string>('FRONTEND_REVALIDATE_URL');
     const secret = this.config.get<string>('REVALIDATE_SECRET');
     if (!url || !secret) {
@@ -26,7 +26,7 @@ export class CafeRevalidateService {
           Authorization: `Bearer ${secret}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ reason: 'cafe_changed', ...(slug ? { slug } : {}) }),
+        body: JSON.stringify({ reason: 'cafe_changed', discovery, ...(slug ? { slug } : {}) }),
       });
       if (!response.ok) throw new Error(`Revalidate failed: ${response.status}`);
       console.log(

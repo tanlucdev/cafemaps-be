@@ -25,7 +25,9 @@ test('CafeRevalidateService posts cafe slug to frontend webhook', async () => {
 
     assert.equal(calls[0][0], 'https://fe.test/api/revalidate-cafes');
     assert.equal(calls[0][1].headers.Authorization, 'Bearer s');
-    assert.equal(calls[0][1].body, JSON.stringify({ reason: 'cafe_changed', slug: 'ten-quan' }));
+    assert.equal(calls[0][1].body, JSON.stringify({ reason: 'cafe_changed', discovery: 'refresh', slug: 'ten-quan' }));
+    await service.trigger(undefined, 'remove');
+    assert.equal(calls[1][1].body, JSON.stringify({ reason: 'cafe_changed', discovery: 'remove' }));
   } finally {
     global.fetch = originalFetch;
     console.log = originalLog;
