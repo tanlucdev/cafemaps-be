@@ -36,13 +36,13 @@ export class CafeFilterDto extends CafeProvinceFilterDto {
   @IsOptional()
   @Transform(({ value }) => {
     const items = typeof value === 'string' ? value.split(',') : value;
-    return Array.isArray(items) && items.length <= 6
+    return Array.isArray(items) && items.length <= AMENITY_KEYS.length
       ? [...new Set(items.map((item) => (typeof item === 'string' ? item.trim() : item)))]
       : items;
   })
   @IsArray()
   @ArrayNotEmpty()
-  @ArrayMaxSize(6)
+  @ArrayMaxSize(AMENITY_KEYS.length)
   @IsString({ each: true })
   @IsIn([...AMENITY_KEYS], { each: true })
   amenities?: AmenityKey[];

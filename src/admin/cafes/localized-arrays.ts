@@ -23,6 +23,9 @@ const ARRAY_TRANSLATIONS = {
   amenities: {
     'ổ cắm': 'Power outlets',
     'thú cưng': 'Pet-friendly',
+    'có mèo': 'Cats on site',
+    mèo: 'Cats on site',
+    'không có mèo': 'No cats on site',
     'chỗ đậu xe': 'Parking',
     'không wifi': 'No WiFi',
     'sân thượng': 'Rooftop',

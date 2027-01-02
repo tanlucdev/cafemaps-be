@@ -1,0 +1,12 @@
+$kind: http-request
+name: Cat amenity filter
+method: GET
+url: '{{base_url}}/cafes?amenities=has_cats&limit=1'
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Cat amenity key is accepted', () => {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json()).to.have.property('data').that.is.an('array');
+      });
